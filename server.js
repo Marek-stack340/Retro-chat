@@ -6,6 +6,12 @@ const helmet = require('helmet');
 const rateLimit = require('express-rate-limit');
 const bcrypt = require('bcrypt');
 const { accountKey, loadAccountStore, saveAccountStore, verifyAccountPassword } = require('./account-store');
+const {
+  getChallengeDateKey,
+  loadWeeklyChallengeStore,
+  recordDailyVisit,
+  saveWeeklyChallengeStore
+} = require('./weekly-challenge-store');
 const nodemailer = require('nodemailer');
 const { ROBOT_NAME, generateRobotReply, generateRobotReplyFromApi } = require('./bot');
 const { buildBanScreenData, buildKickScreenData } = require('./ban-utils');
@@ -207,6 +213,8 @@ const accounts = loadAccountStore(accountsFilePath);
 if (!Array.from(accounts.values()).some((account) => account.role === 'owner')) {
   console.warn('No owner account is configured. Run npm run accounts:init before granting moderator roles.');
 }
+const weeklyChallengeFilePath = readLocalSecret('CHAT_WEEKLY_CHALLENGE_FILE') || path.join(__dirname, 'private', 'weekly-challenge.json');
+const weeklyChallengeRecords = loadWeeklyChallengeStore(weeklyChallengeFilePath);
 const moderationPanelUnlocks = new Map();
 const moderationPanelFailures = new Map();
 const { canModerateAction } = require('./moderation');
@@ -948,13 +956,35 @@ io.on('connection', (socket) => {
       users.delete(duplicateUser.id);
     }
 
+    const updatedChallengeRecords = new Map(weeklyChallengeRecords);
+    const challenge = recordDailyVisit(updatedChallengeRecords, safeUsername, getChallengeDateKey());
+    if (challenge.countedToday) {
+      try {
+        saveWeeklyChallengeStore(weeklyChallengeFilePath, updatedChallengeRecords);
+        weeklyChallengeRecords.clear();
+        updatedChallengeRecords.forEach((record, key) => weeklyChallengeRecords.set(key, record));
+      } catch (error) {
+        console.error('Could not save weekly challenge attendance:', error.message);
+      }
+    }
+
     users.set(socket.id, {
       id: socket.id,
       username: safeUsername,
-      role: account ? account.role : null
+      role: account ? account.role : null,
+      streakDays: challenge.streakDays,
+      goldCups: challenge.goldCups
     });
     socket.data.joined = true;
     socket.emit('security-banner', getSecurityStatus(safeUsername));
+    socket.emit('weekly-challenge:state', {
+      streakDays: challenge.streakDays,
+      daysToGoldCup: 7 - (challenge.streakDays % 7),
+      goldCups: challenge.goldCups
+    });
+    if (challenge.earnedGoldCup) {
+      socket.emit('weekly-challenge:gold-cup', { goldCups: challenge.goldCups, streakDays: challenge.streakDays });
+    }
     sendDailyQuizInvitation(users.get(socket.id));
     if (activeQuizInvite && activeQuizInvite.expiresAt > Date.now()) {
       socket.emit('quiz:invite', activeQuizInvite);

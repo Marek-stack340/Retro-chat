@@ -66,6 +66,8 @@ Accounts, bcrypt password hashes, and roles are stored in a private JSON file; n
 
 Run one Node server process against this file store. Back up the JSON file securely; it contains bcrypt hashes and assigned roles.
 
+Weekly challenge streaks and gold cups are stored separately in `private/weekly-challenge.json` with private file permissions. Set `CHAT_WEEKLY_CHALLENGE_FILE` in the server environment to keep this file in another persistent location; back it up with the account file.
+
 Docker / Google Cloud Run
 
 This repository includes a `Dockerfile` and `cloudbuild.yaml` for optional Google Cloud Run deployment. Configure `CHAT_ACCOUNTS_FILE` to point to persistent mounted storage; the container's temporary filesystem is not suitable for account data.

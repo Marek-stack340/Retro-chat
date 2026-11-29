@@ -2790,8 +2790,10 @@ function updateUserList(users) {
     const roleSuffix = user.role === 'owner'
       ? ' [Správca celého chatu]'
       : (user.role === 'moderator' ? ' [moderator 🛡]' : (user.role === 'tester' ? ' [tester]' : ''));
+    const cupSuffix = Number(user.goldCups) > 0 ? ` 🏆 ${user.goldCups}` : '';
     const nameSpan = document.createElement('span');
-    nameSpan.textContent = `${name}${roleSuffix}`;
+    nameSpan.textContent = `${name}${roleSuffix}${cupSuffix}`;
+    if (Number(user.goldCups) > 0) nameSpan.title = `Zlaté poháre: ${user.goldCups}`;
     li.appendChild(nameSpan);
 
     if (user.username === currentUsername) {
@@ -3246,8 +3248,26 @@ socket.on('quiz:invite-expired', ({ id } = {}) => {
 socket.on('quiz:daily-start', ({ dailyKey } = {}) => {
   if (!dailyKey || localStorage.getItem(DAILY_AUTO_QUIZ_STARTED_KEY) === dailyKey) return;
   localStorage.setItem(DAILY_AUTO_QUIZ_STARTED_KEY, dailyKey);
-  addMessage({ system: true, text: 'Začína denný kvíz: 25 otázok. Veľa šťastia!', timestamp: new Date().toISOString() });
-  showQuizRound(dailyQuizQuestions, 25, 'Denný kvíz');
+  addMessage({ system: true, text: 'Denný kvíz s 25 otázkami sa začína o chvíľu!', timestamp: new Date().toISOString() });
+  startCountdown(10, {
+    headline: 'Denný kvíz sa začína',
+    finishText: 'Štart!',
+    onFinish: () => showQuizRound(dailyQuizQuestions, 25, 'Denný kvíz')
+  });
+});
+
+socket.on('weekly-challenge:state', ({ streakDays = 0, daysToGoldCup = 7, goldCups = 0 } = {}) => {
+  addMessage({
+    system: true,
+    text: `Týždenná výzva: ${streakDays}/7 dní v rade. Do zlatého pohára: ${daysToGoldCup} ${goldCups === 1 ? `| získaný pohár: ${goldCups}` : `| zlaté poháre: ${goldCups}`}.`,
+    timestamp: new Date().toISOString()
+  });
+});
+
+socket.on('weekly-challenge:gold-cup', ({ goldCups = 1, streakDays = 7 } = {}) => {
+  const message = `Gratulujeme! Za ${streakDays} dní v rade získavaš zlatý pohár 🏆`;
+  showToast(message);
+  addMessage({ system: true, text: message, timestamp: new Date().toISOString() });
 });
 
 socket.on('moderation-center-state', (payload) => {

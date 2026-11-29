@@ -58,7 +58,12 @@ test('chat account authentication protects moderator access and roles', { timeou
 
   const serverProcess = spawn(process.execPath, [path.join(__dirname, '..', 'server.js')], {
     cwd: path.join(__dirname, '..'),
-    env: { ...process.env, PORT: String(port), CHAT_ACCOUNTS_FILE: accountsFile },
+    env: {
+      ...process.env,
+      PORT: String(port),
+      CHAT_ACCOUNTS_FILE: accountsFile,
+      CHAT_WEEKLY_CHALLENGE_FILE: path.join(directory, 'weekly-challenge.json')
+    },
     stdio: ['ignore', 'ignore', 'pipe']
   });
   let serverErrors = '';
@@ -102,10 +107,14 @@ test('chat account authentication protects moderator access and roles', { timeou
   const guestSocket = io(baseUrl, { auth: { token: guestEntry.body.token }, transports: ['websocket'], reconnection: false });
   sockets.push(guestSocket);
   await waitForSocketEvent(guestSocket, 'connect');
+  const guestChallengeState = waitForSocketEvent(guestSocket, 'weekly-challenge:state');
   const guestList = waitForSocketEvent(guestSocket, 'user-list', (users) => users.some((user) => user.username === 'mod'));
   guestSocket.emit('join', { username: 'mod', room: 'Spoločná' });
   const [guestUsers] = await guestList;
+  const [challengeState] = await guestChallengeState;
   assert.equal(guestUsers.find((user) => user.username === 'mod').role, null);
+  assert.equal(challengeState.streakDays, 1);
+  assert.equal(challengeState.goldCups, 0);
 
   const guestRevoked = waitForSocketEvent(guestSocket, 'auth-required');
   const registeredMod = await postJson(baseUrl, '/api/enter', { username: 'mod', password: 'mod-test-password' });
