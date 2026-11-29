@@ -179,7 +179,13 @@ app.use(express.static(path.join(__dirname, 'public')));
 const messages = [];
 const users = new Map();
 const robotUser = { id: 'robot', username: ROBOT_NAME, role: 'bot' };
-const quizReminderCache = new Set();
+const QUIZ_INVITE_DURATION_MS = 5 * 60 * 1000;
+let activeQuizInvite = null;
+let quizInviteExpiryTimer = null;
+const DAILY_QUIZ_TIME_ZONE = 'Europe/Bratislava';
+const DAILY_QUIZ_JOIN_WINDOW_MS = 15 * 60 * 1000;
+let activeDailyQuiz = null;
+let lastDailyQuizKey = null;
 const banList = new Map();
 const authTokens = new Map();
 const moderationReports = [];
@@ -371,39 +377,49 @@ function sendDailyQuizInvitation(targetUser) {
   const targetSocket = io.sockets.sockets.get(targetUser.id);
   if (!targetSocket) return;
 
-  const inviteText = `Ahoj ${targetUser.username}! Dnes je večerný kvíz o 20:00. Napíš ANO a dám ti vedieť do kalendára. Keď napíšeš NIE, zruším to.`;
+  const inviteText = `Ahoj ${targetUser.username}! Denný kvíz má 25 otázok a začína každý deň o 9:00. Napíš ÁNO a otvorím pozvánku v Google Kalendári.`;
   const payload = {
     id: Date.now() + Math.random(),
     from: ROBOT_NAME,
     to: targetUser.username,
     text: inviteText,
     timestamp: new Date().toISOString(),
-    self: false
+    self: false,
+    dailyQuizInvite: true
   };
   targetSocket.emit('receive-private-message', payload);
 }
 
-function maybeSendDailyQuizInvitations() {
-  const now = new Date();
-  if (now.getHours() !== 20 || now.getMinutes() !== 0) return;
-
-  const dayKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-  if (quizReminderCache.has(dayKey)) return;
-
-  quizReminderCache.add(dayKey);
-  Array.from(users.values()).forEach((targetUser) => {
-    if (!targetUser || !targetUser.username) return;
-    sendDailyQuizInvitation(targetUser);
-  });
-}
-
-setInterval(() => {
-  maybeSendDailyQuizInvitations();
-}, 30000);
-
 function broadcastUserList() {
   io.emit('user-list', getVisibleUsers());
 }
+
+function maybeStartDailyQuiz() {
+  const parts = Object.fromEntries(new Intl.DateTimeFormat('en-GB', {
+    timeZone: DAILY_QUIZ_TIME_ZONE,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23'
+  }).formatToParts(new Date()).map((part) => [part.type, part.value]));
+  const dailyKey = `${parts.year}-${parts.month}-${parts.day}`;
+
+  if (activeDailyQuiz && activeDailyQuiz.expiresAt <= Date.now()) activeDailyQuiz = null;
+  if (parts.hour !== '09' || Number(parts.minute) > 5 || lastDailyQuizKey === dailyKey) return;
+
+  lastDailyQuizKey = dailyKey;
+  activeDailyQuiz = {
+    dailyKey,
+    expiresAt: Date.now() + DAILY_QUIZ_JOIN_WINDOW_MS
+  };
+  io.emit('quiz:daily-start', { dailyKey });
+}
+
+const dailyQuizScheduler = setInterval(maybeStartDailyQuiz, 5000);
+dailyQuizScheduler.unref?.();
+maybeStartDailyQuiz();
 
 async function maybeRobotReply(authorUsername, roomName, text) {
   if (!text || authorUsername === ROBOT_NAME) return;
@@ -939,7 +955,45 @@ io.on('connection', (socket) => {
     });
     socket.data.joined = true;
     socket.emit('security-banner', getSecurityStatus(safeUsername));
+    sendDailyQuizInvitation(users.get(socket.id));
+    if (activeQuizInvite && activeQuizInvite.expiresAt > Date.now()) {
+      socket.emit('quiz:invite', activeQuizInvite);
+    } else {
+      activeQuizInvite = null;
+    }
+    if (activeDailyQuiz && activeDailyQuiz.expiresAt > Date.now()) {
+      socket.emit('quiz:daily-start', { dailyKey: activeDailyQuiz.dailyKey });
+    } else {
+      activeDailyQuiz = null;
+    }
     broadcastUserList();
+  });
+
+  socket.on('quiz:create-invite', (data) => {
+    const host = users.get(socket.id);
+    if (!host) return;
+
+    const dailyKey = data && /^\d{4}-\d{2}-\d{2}$/.test(String(data.dailyKey || ''))
+      ? String(data.dailyKey)
+      : null;
+    if (dailyKey && activeQuizInvite && activeQuizInvite.dailyKey === dailyKey && activeQuizInvite.expiresAt > Date.now()) return;
+
+    if (quizInviteExpiryTimer) clearTimeout(quizInviteExpiryTimer);
+    const invite = {
+      id: crypto.randomBytes(12).toString('hex'),
+      host: host.username,
+      description: String(data && data.description || '10 otázok zo všeobecných vedomostí.').trim().slice(0, 180),
+      dailyKey,
+      expiresAt: Date.now() + QUIZ_INVITE_DURATION_MS
+    };
+    activeQuizInvite = invite;
+    io.emit('quiz:invite', invite);
+    quizInviteExpiryTimer = setTimeout(() => {
+      if (!activeQuizInvite || activeQuizInvite.id !== invite.id) return;
+      activeQuizInvite = null;
+      io.emit('quiz:invite-expired', { id: invite.id });
+    }, QUIZ_INVITE_DURATION_MS);
+    quizInviteExpiryTimer.unref?.();
   });
 
   socket.on('command', (data) => {
@@ -1168,7 +1222,7 @@ io.on('connection', (socket) => {
         failure.count = 0;
       }
       moderationPanelFailures.set(socket.id, failure);
-      socket.emit('moderation-panel:unlock-result', { ok: false, message: 'Nesprávne heslo.' });
+      socket.emit('moderation-panel:unlock-result', { ok: false, message: 'Nesprávne heslo' });
       return;
     }
 

@@ -125,9 +125,31 @@ test('chat account authentication protects moderator access and roles', { timeou
   const [ownerUsers] = await ownerList;
   assert.equal(ownerUsers.find((user) => user.username === 'OwnerOne').role, 'owner');
 
+  const viewerEntry = await postJson(baseUrl, '/api/enter', { username: 'viewer', password: '' });
+  const viewerSocket = io(baseUrl, { auth: { token: viewerEntry.body.token }, transports: ['websocket'], reconnection: false });
+  sockets.push(viewerSocket);
+  await waitForSocketEvent(viewerSocket, 'connect');
+  const quizWelcomeEvent = waitForSocketEvent(viewerSocket, 'receive-private-message', (message) => message.dailyQuizInvite === true);
+  const viewerList = waitForSocketEvent(viewerSocket, 'user-list', (users) => users.some((user) => user.username === 'viewer'));
+  viewerSocket.emit('join', { username: 'viewer', room: 'Spoločná' });
+  await viewerList;
+  const [quizWelcome] = await quizWelcomeEvent;
+  assert.equal(quizWelcome.from, 'Chat');
+  assert.equal(quizWelcome.to, 'viewer');
+  assert.match(quizWelcome.text, /25 otázok/);
+  assert.match(quizWelcome.text, /9:00/);
+
+  const quizInviteEvent = waitForSocketEvent(viewerSocket, 'quiz:invite');
+  ownerSocket.emit('quiz:create-invite', { description: '10 otázok zo všeobecných vedomostí.' });
+  const [quizInvite] = await quizInviteEvent;
+  assert.equal(quizInvite.host, 'OwnerOne');
+  assert.equal(quizInvite.description, '10 otázok zo všeobecných vedomostí.');
+
   const wrongUnlock = waitForSocketEvent(ownerSocket, 'moderation-panel:unlock-result');
   ownerSocket.emit('moderation-panel:unlock', { password: 'wrong-password' });
-  assert.equal((await wrongUnlock)[0].ok, false);
+  const wrongUnlockResult = (await wrongUnlock)[0];
+  assert.equal(wrongUnlockResult.ok, false);
+  assert.equal(wrongUnlockResult.message, 'Nesprávne heslo');
 
   const correctUnlock = waitForSocketEvent(ownerSocket, 'moderation-panel:unlock-result');
   ownerSocket.emit('moderation-panel:unlock', { password: ownerPassword });

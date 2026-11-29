@@ -44,6 +44,8 @@ Accounts, bcrypt password hashes, and roles are stored in a private JSON file; n
 
 	Enter the owner's chat username and password at the prompts. The password is not displayed (asterisks are shown). The file is created with mode `600`.
 
+	If that username already has a regular account and the store has no owner yet, bootstrap promotes that account to the first owner and replaces its password with the new one entered here.
+
 4. Add this line to the application's `.env` file so the service uses the same account file:
 
 	```sh

@@ -425,6 +425,14 @@ function getRoleBadgeMarkup(role) {
   return '<span class="moderation-role-badge user" title="Používateľ">Užívateľ</span>';
 }
 
+function setModerationCountBadge(element, value) {
+  if (!element) return;
+  const count = Math.max(0, Number(value) || 0);
+  element.textContent = String(count);
+  element.hidden = count === 0;
+  element.style.display = count > 0 ? 'inline-flex' : 'none';
+}
+
 function renderModerationStats() {
   if (!moderationStats) return;
   const stats = moderationState.summary || {};
@@ -451,9 +459,9 @@ function renderModerationStats() {
   const connectionDot = document.getElementById('admin-connection-dot');
   const connectionLabel = document.getElementById('admin-connection-label');
   const currentDate = document.getElementById('admin-now');
-  if (reportCount) reportCount.textContent = String(stats.totalReports || 0);
-  if (appealCount) appealCount.textContent = String(stats.openAppeals || 0);
-  if (notificationCount) notificationCount.textContent = String(unreadNotificationCount || 0);
+  setModerationCountBadge(reportCount, stats.totalReports);
+  setModerationCountBadge(appealCount, stats.openAppeals);
+  setModerationCountBadge(notificationCount, unreadNotificationCount);
   if (userName) userName.textContent = currentUsername || 'Administrátor';
   if (userRole) userRole.textContent = getCurrentRoleName() === 'owner' ? 'Administrátor' : 'Moderátor';
   if (connectionDot) connectionDot.classList.toggle('is-online', socket.connected);
@@ -1204,8 +1212,37 @@ const quizQuestions = [
   { category: 'Kultúra', question: 'Ako sa volá najvyšší vrch Slovenska?', answer: 'Gerlachovský štít' },
   { category: 'Literatúra', question: 'Kto napísal román Malý princ?', answer: 'Antoine de Saint-Exupéry' }
 ];
+const dailyQuizQuestions = [
+  { category: 'Geografia', question: 'Aké je hlavné mesto Kanady?', answer: 'Ottawa' },
+  { category: 'Veda', question: 'Aká je chemická značka železa?', answer: 'Fe' },
+  { category: 'Príroda', question: 'Koľko nôh má pavúk?', answer: '8' },
+  { category: 'Geografia', question: 'Ktorý oceán je najväčší na Zemi?', answer: 'Tichý oceán' },
+  { category: 'Veda', question: 'Pri akej teplote zamŕza voda za bežného tlaku v stupňoch Celzia?', answer: '0' },
+  { category: 'Geografia', question: 'Aké je hlavné mesto Francúzska?', answer: 'Paríž' },
+  { category: 'Veda', question: 'Aký plyn rastliny prijímajú pri fotosyntéze?', answer: 'Oxid uhličitý' },
+  { category: 'Geografia', question: 'Na ktorom kontinente leží Brazília?', answer: 'Južná Amerika' },
+  { category: 'Matematika', question: 'Koľko minút má jedna hodina?', answer: '60' },
+  { category: 'Astronómia', question: 'Ako sa volá prirodzená družica Zeme?', answer: 'Mesiac' },
+  { category: 'Geografia', question: 'Aké je hlavné mesto Japonska?', answer: 'Tokio' },
+  { category: 'Veda', question: 'Akým prístrojom meriame teplotu?', answer: 'Teplomer' },
+  { category: 'Matematika', question: 'Koľko gramov má jeden kilogram?', answer: '1000' },
+  { category: 'História', question: 'Kto bol prvým človekom vo vesmíre?', answer: 'Jurij Gagarin' },
+  { category: 'Geografia', question: 'Ktorý svetadiel je rozlohou najväčší?', answer: 'Ázia' },
+  { category: 'Veda', question: 'Aký je chemický vzorec vody?', answer: 'H2O' },
+  { category: 'Geografia', question: 'Aké je hlavné mesto Austrálie?', answer: 'Canberra' },
+  { category: 'Príroda', question: 'Ktorý cicavec je najväčší na svete?', answer: 'Vráskavec obrovský' },
+  { category: 'Geografia', question: 'Aké je hlavné mesto Talianska?', answer: 'Rím' },
+  { category: 'Veda', question: 'Ako sa nazýva sila, ktorá priťahuje predmety k Zemi?', answer: 'Gravitácia' },
+  { category: 'Matematika', question: 'Koľko strán má šesťuholník?', answer: '6' },
+  { category: 'Astronómia', question: 'Ktorá hviezda je najbližšie k Zemi?', answer: 'Slnko' },
+  { category: 'Geografia', question: 'Aké je hlavné mesto Česka?', answer: 'Praha' },
+  { category: 'Veda', question: 'V akom skupenstve je ľad?', answer: 'Tuhom' },
+  { category: 'Príroda', question: 'Ako sa volá proces, ktorým rastliny vyrábajú živiny pomocou svetla?', answer: 'Fotosyntéza' }
+];
 const DAILY_QUIZ_CALENDAR_KEY = 'chatDailyQuizCalendarV1';
-const DAILY_QUIZ_SCHEDULE_KEY = 'chatDailyQuizScheduleV1';
+const DAILY_AUTO_QUIZ_STARTED_KEY = 'chatDailyAutoQuizStartedV1';
+const DAILY_QUIZ_REPLY_PENDING_KEY = 'chatDailyQuizReplyPendingV1';
+const DAILY_QUIZ_TIME_ZONE = 'Europe/Bratislava';
 
 function loadCalendarEntries() {
   try {
@@ -1217,19 +1254,33 @@ function loadCalendarEntries() {
 }
 
 function formatGoogleCalendarDate(dateValue) {
-  const date = new Date(`${dateValue}T20:00:00`);
-  const end = new Date(date.getTime() + 60 * 60 * 1000);
-  const format = (value) => value.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}Z$/, 'Z');
-  return { start: format(date), end: format(end) };
+  const compactDate = dateValue.replace(/-/g, '');
+  return { start: `${compactDate}T090000`, end: `${compactDate}T100000` };
 }
 
-function openGoogleCalendarQuiz(dateValue = new Date().toISOString().slice(0, 10)) {
+function getNextDailyQuizDate() {
+  const parts = Object.fromEntries(new Intl.DateTimeFormat('en-GB', {
+    timeZone: DAILY_QUIZ_TIME_ZONE,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23'
+  }).formatToParts(new Date()).map((part) => [part.type, part.value]));
+  const nextDate = new Date(Date.UTC(Number(parts.year), Number(parts.month) - 1, Number(parts.day)));
+  if (Number(parts.hour) >= 9) nextDate.setUTCDate(nextDate.getUTCDate() + 1);
+  return nextDate.toISOString().slice(0, 10);
+}
+
+function openGoogleCalendarQuiz(dateValue) {
   const { start, end } = formatGoogleCalendarDate(dateValue);
   const url = new URL('https://calendar.google.com/calendar/render');
   url.searchParams.set('action', 'TEMPLATE');
-  url.searchParams.set('text', 'Večerný kvíz');
+  url.searchParams.set('text', 'Denný kvíz – 25 otázok');
   url.searchParams.set('dates', `${start}/${end}`);
-  url.searchParams.set('details', 'Večerný kvíz dňa v komunitnom chate.');
+  url.searchParams.set('ctz', DAILY_QUIZ_TIME_ZONE);
+  url.searchParams.set('details', 'Denný komunitný kvíz: 25 otázok, začiatok o 9:00.');
   url.searchParams.set('location', 'Chat');
   const finalUrl = url.toString();
   window.open(finalUrl, '_blank', 'noopener,noreferrer');
@@ -1249,10 +1300,10 @@ function addCalendarEntryForUser(username, event) {
     id: `${safeName.toLowerCase()}-daily-quiz-${Date.now()}`,
     username: safeName,
     type: 'daily-quiz',
-    title: 'Večerný kvíz',
-    time: '20:00',
+    title: 'Denný kvíz – 25 otázok',
+    time: '09:00',
     date: event && event.date ? event.date : new Date().toISOString().slice(0, 10),
-    status: 'confirmed',
+    status: 'pending',
     createdAt: new Date().toISOString()
   });
   saveCalendarEntries(next);
@@ -1275,74 +1326,39 @@ function renderDailyQuizCalendar() {
     ? entries.map((entry) => `
         <div class="calendar-item">
           <div class="calendar-title">${entry.title || 'Večerný kvíz'}</div>
-          <div class="calendar-meta">${entry.date || new Date().toISOString().slice(0, 10)} • ${entry.time || '20:00'}</div>
+          <div class="calendar-meta">${entry.date || new Date().toISOString().slice(0, 10)} • ${entry.time || '09:00'}</div>
         </div>
       `).join('')
     : '<div class="calendar-empty">Žiadny plánovaný kvíz.</div>';
 }
 
-function createDailyQuizCalendarBlock() {
-  return;
-}
-
-function handleDailyQuizReply(username, text) {
+function handleDailyQuizCalendarReply(text) {
   const normalized = String(text || '').trim().toLowerCase();
-  const safeName = String(username || currentUsername || '').trim();
-  if (!safeName || !normalized) return;
+  if (!['ano', 'áno', 'nie'].includes(normalized)) return false;
   if (normalized === 'ano' || normalized === 'áno') {
-    const dateKey = new Date().toISOString().slice(0, 10);
-    addCalendarEntryForUser(safeName, { date: dateKey });
+    const dateKey = getNextDailyQuizDate();
+    addCalendarEntryForUser(currentUsername, { date: dateKey });
     openGoogleCalendarQuiz(dateKey);
     addMessage({
       username: 'Chat',
-      text: 'Zapísal som ťa do Google Kalendára na večerný kvíz o 20:00. Keď napíšeš NIE, zruším to.',
+      text: `Pozvánka na denný kvíz ${dateKey} o 9:00 je pripravená v Google Kalendári. Ulož ju tam. Ak ju chceš zrušiť, napíš NIE.`,
       private: true,
       timestamp: new Date().toISOString(),
       self: false
     });
-    return;
+    localStorage.setItem(DAILY_QUIZ_REPLY_PENDING_KEY, 'true');
+    return true;
   }
-  if (normalized === 'nie') {
-    removeCalendarEntryForUser(safeName);
-    addMessage({
-      username: 'Chat',
-      text: 'Zrušil som ti pripomienku na večerný kvíz. Keď budeš chcieť, môžeš sa pripojiť znova.',
-      private: true,
-      timestamp: new Date().toISOString(),
-      self: false
-    });
-  }
-}
-
-function runDailyQuizScheduler() {
-  if (window.__dailyQuizSchedulerActive) return;
-  window.__dailyQuizSchedulerActive = true;
-  setInterval(() => {
-    const now = new Date();
-    const todayKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-    const scheduled = localStorage.getItem(DAILY_QUIZ_SCHEDULE_KEY);
-    const beforeQuizTime = now.getHours() < 20 || (now.getHours() === 20 && now.getMinutes() < 0);
-
-    if ((now.getHours() === 19 && now.getMinutes() === 55 && now.getSeconds() < 10 || now.getHours() === 19 && now.getMinutes() === 56 && now.getSeconds() < 10 || now.getHours() === 19 && now.getMinutes() === 57 && now.getSeconds() < 10 || now.getHours() === 19 && now.getMinutes() === 58 && now.getSeconds() < 10 || now.getHours() === 19 && now.getMinutes() === 59 && now.getSeconds() < 10) && scheduled !== todayKey) {
-      localStorage.setItem(DAILY_QUIZ_SCHEDULE_KEY, todayKey);
-      addQuizJoinInviteMessage();
-      addMessage({
-        username: 'Chat',
-        text: 'Dneska o 20:00 kvíz dňa.',
-        room: currentRoom || 'Spoločná',
-        timestamp: new Date().toISOString()
-      });
-      addMessage({
-        system: true,
-        text: '🔔 Dneska o 20:00 kvíz dňa.',
-        timestamp: new Date().toISOString()
-      });
-    }
-
-    if (now.getHours() === 20 && now.getMinutes() === 0 && now.getSeconds() < 5 && !scheduled) {
-      localStorage.setItem(DAILY_QUIZ_SCHEDULE_KEY, todayKey);
-    }
-  }, 3000);
+  removeCalendarEntryForUser(currentUsername);
+  localStorage.removeItem(DAILY_QUIZ_REPLY_PENDING_KEY);
+  addMessage({
+    username: 'Chat',
+    text: 'Zrušil som pripomienku v chate. Ak si už udalosť uložil v Google Kalendári, odstráň ju tam.',
+    private: true,
+    timestamp: new Date().toISOString(),
+    self: false
+  });
+  return true;
 }
 
 function hideChatLoadingOverlay() {
@@ -1382,7 +1398,7 @@ const friendList = new Set(JSON.parse(localStorage.getItem('chatFriendList') || 
 const onlineFriends = new Set();
 let messengerMode = localStorage.getItem('chatMessengerMode') === 'true';
 let lastSpokenAt = Date.now();
-let joinHistoryPromptState = 'pending';
+let dailyQuizReplyPending = localStorage.getItem(DAILY_QUIZ_REPLY_PENDING_KEY) === 'true';
 
 const CHAT_INACTIVITY_MS = 60 * 60 * 1000;
 const MESSENGER_INACTIVITY_MS = 60 * 60 * 1000;
@@ -1696,6 +1712,9 @@ function renderGameLauncher() {
       const choice = button.getAttribute('data-game-choice');
       if (choice === 'quiz' || choice === 'quiz-lobby') {
         quizLobbyPlayers = new Set([currentUsername]);
+        socket.emit('quiz:create-invite', {
+          description: '10 otázok zo všeobecných vedomostí. Pridaj sa a zahraj si kvíz.'
+        });
         renderQuizLobby();
       }
       if (choice === 'dice') {
@@ -1714,22 +1733,25 @@ function renderGameLauncher() {
   });
 }
 
-function addQuizJoinInviteMessage() {
-  if (!messagesDiv) return;
-  if (messagesDiv.querySelector('.system-quiz-invite')) return;
+function addQuizJoinInviteMessage(invite) {
+  if (!messagesDiv || !invite || !invite.id) return;
+  messagesDiv.querySelector('.system-quiz-invite')?.remove();
 
   const wrapper = document.createElement('div');
   wrapper.className = 'system-msg system-quiz-invite';
+  wrapper.dataset.inviteId = invite.id;
 
   const label = document.createElement('span');
   label.className = 'system-quiz-invite-label';
-  label.textContent = 'Pripojiť sa ku kvízu';
+  label.textContent = `${invite.host} spúšťa kvíz: ${invite.description}`;
 
   const button = document.createElement('button');
   button.type = 'button';
   button.className = 'system-quiz-join-btn';
-  button.textContent = 'Pripojiť sa ku kvízu';
+  button.textContent = 'Pripojiť sa';
+  button.setAttribute('aria-label', `Pripojiť sa ku kvízu od používateľa ${invite.host}`);
   button.addEventListener('click', () => {
+    quizLobbyPlayers = new Set([currentUsername]);
     renderQuizLobby();
   });
 
@@ -1747,7 +1769,6 @@ function renderQuizLobby() {
   const joined = [...quizLobbyPlayers.size ? quizLobbyPlayers : [currentUsername]];
   const joinable = users.filter((name) => !joined.includes(name));
 
-  addQuizJoinInviteMessage();
   openGameModal('Kvíz');
   gameBody.innerHTML = `
     <div class="game-card">
@@ -1802,8 +1823,8 @@ function renderQuizLobby() {
   }
 }
 
-function showQuizRound() {
-  const quizSequence = [...quizQuestions].sort(() => Math.random() - 0.5).slice(0, 10);
+function showQuizRound(questionPool = quizQuestions, questionCount = 10, title = 'Kvíz') {
+  const quizSequence = [...questionPool].sort(() => Math.random() - 0.5).slice(0, Math.min(questionCount, questionPool.length));
   quizRoundState = {
     questions: quizSequence,
     index: 0,
@@ -1819,7 +1840,7 @@ function showQuizRound() {
       return;
     }
 
-    openGameModal('Kvíz');
+    openGameModal(title);
     gameBody.innerHTML = `
       <div class="game-card">
         <h3>${question.category}</h3>
@@ -1862,11 +1883,11 @@ function showQuizRound() {
 
       if (!nextQuestion) {
         quizRoundState.finished = true;
-        const scoreText = `Kvíz skončil. Máš ${quizRoundState.correct} z ${quizRoundState.questions.length} správnych odpovedí.`;
+        const scoreText = `${title} skončil. Máš ${quizRoundState.correct} z ${quizRoundState.questions.length} správnych odpovedí.`;
         setTimeout(() => {
           resultElNode.className = 'game-result';
           resultElNode.textContent = scoreText;
-          showToast(`Kvíz sa skončil: ${quizRoundState.correct}/${quizRoundState.questions.length}`);
+          showToast(`${title} sa skončil: ${quizRoundState.correct}/${quizRoundState.questions.length}`);
           setTimeout(() => closeGameModal(), 1600);
         }, 900);
         return;
@@ -3147,12 +3168,10 @@ socket.on('connect', () => {
   if (currentRoom !== 'Spoločná' && !Array.from(roomsList?.querySelectorAll('.room-item') || []).some((roomEl) => normalizeRoomName(roomEl.dataset.roomName || roomEl.textContent.replace('✕', '')) === currentRoom)) {
     addRoomToList(currentRoom, { persist: false });
   }
-  runDailyQuizScheduler();
   updateRoomHighlight();
-  const joinPrompt = 'Ak chceš vedieť, kto tu kedy prišiel, napíš do okna ANO. Ak nechceš, napíš NIE.';
+  const joinPrompt = 'Ak chceš dostávať upozornenie o návštevách, napíš HISTÓRIA ÁNO. Ak ho nechceš, napíš HISTÓRIA NIE.';
   addMessage({ system: true, text: joinPrompt, timestamp: new Date().toISOString() });
   showRandomConversationTopic();
-  joinHistoryPromptState = 'pending';
   sendJoin();
   applyMessengerMode();
   lastSpokenAt = Date.now();
@@ -3214,6 +3233,21 @@ socket.on('ban-screen', (data) => {
 
 socket.on('kick-screen', (data) => {
   showBanOverlay({ ...(data || {}), mode: 'kick' });
+});
+
+socket.on('quiz:invite', addQuizJoinInviteMessage);
+
+socket.on('quiz:invite-expired', ({ id } = {}) => {
+  const invite = Array.from(messagesDiv?.querySelectorAll('.system-quiz-invite') || [])
+    .find((element) => element.dataset.inviteId === String(id || ''));
+  invite?.remove();
+});
+
+socket.on('quiz:daily-start', ({ dailyKey } = {}) => {
+  if (!dailyKey || localStorage.getItem(DAILY_AUTO_QUIZ_STARTED_KEY) === dailyKey) return;
+  localStorage.setItem(DAILY_AUTO_QUIZ_STARTED_KEY, dailyKey);
+  addMessage({ system: true, text: 'Začína denný kvíz: 25 otázok. Veľa šťastia!', timestamp: new Date().toISOString() });
+  showQuizRound(dailyQuizQuestions, 25, 'Denný kvíz');
 });
 
 socket.on('moderation-center-state', (payload) => {
@@ -3311,15 +3345,21 @@ function sendMessage() {
   let text = messageInput.value.trim();
   if (!text) return;
 
-  if (joinHistoryPromptState === 'pending' && /^(ano|nie)$/i.test(text)) {
-    const choice = text.toLowerCase();
-    joinHistoryPromptState = choice === 'ano' ? 'accepted' : 'declined';
-    localStorage.setItem('joinHistoryConsent', choice === 'ano' ? 'accept' : 'decline');
+  if (dailyQuizReplyPending && handleDailyQuizCalendarReply(text)) {
+    messageInput.value = '';
+    return;
+  }
+
+  const historyChoice = text.match(/^hist[oó]ria\s+(áno|ano|nie)$/i);
+  if (historyChoice) {
+    const choice = historyChoice[1].toLowerCase();
+    const accepted = choice !== 'nie';
+    localStorage.setItem('joinHistoryConsent', accepted ? 'accept' : 'decline');
     addMessage({
       system: true,
-      text: choice === 'ano'
-        ? 'Emailové upozornenie o návštevách je zapnuté. Ak chceš zmeniť rozhodnutie, napíš NIE.'
-        : 'Emailové upozornenie o návštevách je vypnuté. Ak chceš zmeniť rozhodnutie, napíš ANO.',
+      text: accepted
+        ? 'Emailové upozornenie o návštevách je zapnuté. Ak chceš zmeniť rozhodnutie, napíš HISTÓRIA NIE.'
+        : 'Emailové upozornenie o návštevách je vypnuté. Ak chceš zmeniť rozhodnutie, napíš HISTÓRIA ÁNO.',
       timestamp: new Date().toISOString()
     });
     messageInput.value = '';
@@ -3473,37 +3513,6 @@ function sendMessage() {
   }
 
   if (privateTargetId) {
-    if (privateTargetName === 'Chat') {
-      const normalized = text.trim().toLowerCase();
-      if (normalized === 'ano' || normalized === 'áno') {
-        const dateKey = new Date().toISOString().slice(0, 10);
-        addCalendarEntryForUser(currentUsername, { date: dateKey });
-        openGoogleCalendarQuiz(dateKey);
-        addMessage({
-          username: 'Chat',
-          text: 'Zapísal som ťa do Google Kalendára na večerný kvíz o 20:00. Keď napíšeš NIE, zruším to.',
-          private: true,
-          timestamp: new Date().toISOString(),
-          self: false
-        });
-        messageInput.value = '';
-        clearPrivateTarget();
-        return;
-      }
-      if (normalized === 'nie') {
-        removeCalendarEntryForUser(currentUsername);
-        addMessage({
-          username: 'Chat',
-          text: 'Zrušil som ti pripomienku na večerný kvíz. Keď budeš chcieť, môžeš sa pripojiť znova.',
-          private: true,
-          timestamp: new Date().toISOString(),
-          self: false
-        });
-        messageInput.value = '';
-        clearPrivateTarget();
-        return;
-      }
-    }
     if (privateTargetName === 'Chat' && !robotConversationEnabled) {
       showToast('Najprv klikni na tlačidlo Osloviť pri Chate.');
       messageInput.value = '';
@@ -3549,6 +3558,11 @@ function sendMessage() {
 }
 
 socket.on('receive-private-message', (m) => {
+  if (m && m.dailyQuizInvite && !m.self) {
+    dailyQuizReplyPending = true;
+    localStorage.setItem(DAILY_QUIZ_REPLY_PENDING_KEY, 'true');
+  }
+
   if (!m.self) {
     playPrivateMessageSound();
     notifyIncomingMessage(m.from, m.text);

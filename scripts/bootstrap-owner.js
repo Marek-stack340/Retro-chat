@@ -66,15 +66,15 @@ async function main() {
 
   const username = await ask('Prezývka prvého správcu: ');
   if (!usernamePattern.test(username)) throw new Error('Prezývka musí mať 3 až 20 znakov.');
-  if (accounts.has(accountKey(username))) throw new Error('Účet s touto prezývkou už existuje.');
+  const existingAccount = accounts.get(accountKey(username));
 
-  const password = await askSecret('Heslo chat účtu: ');
+  const password = await askSecret(existingAccount ? 'Nové heslo účtu správcu: ' : 'Heslo chat účtu: ');
   if (password.length < 4 || password.length > 128) throw new Error('Heslo musí mať 4 až 128 znakov.');
   const confirmation = await askSecret('Zopakuj heslo: ');
   if (password !== confirmation) throw new Error('Heslá sa nezhodujú.');
 
   accounts.set(accountKey(username), {
-    username,
+    username: existingAccount ? existingAccount.username : username,
     passwordHash: await bcrypt.hash(password, 10),
     role: 'owner'
   });
