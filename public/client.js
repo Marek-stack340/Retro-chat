@@ -54,6 +54,9 @@ const profileBirthdateInput = document.getElementById('profile-birthdate');
 const profileCityInput = document.getElementById('profile-city');
 const profileStatusInput = document.getElementById('profile-status');
 const profileHobbiesInput = document.getElementById('profile-hobbies');
+const profileStreakDays = document.getElementById('profile-streak-days');
+const profileStreakProgress = document.getElementById('profile-streak-progress');
+const profileGoldCups = document.getElementById('profile-gold-cups');
 const snakeGameButton = document.getElementById('snake-game-button');
 const snakeGameModal = document.getElementById('snake-game-modal');
 const snakeGameBoard = document.getElementById('snake-game-board');
@@ -1155,8 +1158,17 @@ function loadProfileData() {
 function saveProfileData(data) {
   localStorage.setItem('chatProfileV1', JSON.stringify(data));
 }
+let weeklyChallengeProgress = { streakDays: 0, daysToGoldCup: 7, goldCups: 0 };
+
+function renderWeeklyChallengeProfile() {
+  if (profileStreakDays) profileStreakDays.textContent = String(weeklyChallengeProgress.streakDays);
+  if (profileStreakProgress) profileStreakProgress.textContent = `${weeklyChallengeProgress.streakDays % 7}/7 dní do zlatého pohára`;
+  if (profileGoldCups) profileGoldCups.textContent = String(weeklyChallengeProgress.goldCups);
+}
+
 function renderProfileForm() {
   const data = loadProfileData();
+  renderWeeklyChallengeProfile();
   if (profileBioInput) profileBioInput.value = data.bio || '';
   if (profileAgeInput) profileAgeInput.value = data.age || '';
   if (profileBirthdateInput) profileBirthdateInput.value = data.birthdate || '';
@@ -3257,11 +3269,8 @@ socket.on('quiz:daily-start', ({ dailyKey } = {}) => {
 });
 
 socket.on('weekly-challenge:state', ({ streakDays = 0, daysToGoldCup = 7, goldCups = 0 } = {}) => {
-  addMessage({
-    system: true,
-    text: `Týždenná výzva: ${streakDays}/7 dní v rade. Do zlatého pohára: ${daysToGoldCup} ${goldCups === 1 ? `| získaný pohár: ${goldCups}` : `| zlaté poháre: ${goldCups}`}.`,
-    timestamp: new Date().toISOString()
-  });
+  weeklyChallengeProgress = { streakDays, daysToGoldCup, goldCups };
+  renderWeeklyChallengeProfile();
 });
 
 socket.on('weekly-challenge:gold-cup', ({ goldCups = 1, streakDays = 7 } = {}) => {

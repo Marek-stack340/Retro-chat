@@ -312,6 +312,13 @@ body.ban-screen-active{overflow:hidden}
 .profile-upload{display:inline-flex;align-items:center;justify-content:center;width:100%;padding:10px 12px;border-radius:12px;background:#edf4ff;color:#1d4ed8;border:1px solid #dfe9ff;font-weight:800;font-size:0.85rem;cursor:pointer}
 .profile-avatar-input{display:none}
 .profile-fields{display:flex;flex-direction:column;gap:14px}
+.profile-streak{display:flex;align-items:center;gap:12px;padding:13px 15px;border:1px solid rgba(217,119,6,0.28);border-radius:14px;background:linear-gradient(110deg,#fff8e6 0%,#fff 72%);color:#713f12}
+.profile-streak-fire{font-size:1.75rem;line-height:1}
+.profile-streak-main{display:flex;flex:1;flex-direction:column;gap:3px;min-width:0}
+.profile-streak-main h3{margin:0;color:#713f12;font-size:0.95rem}
+.profile-streak-main p,.profile-streak-main small{margin:0;color:#784b1b;font-size:0.78rem}
+.profile-streak-main p strong{font-size:1rem}
+.profile-streak-trophies{display:flex;align-items:center;gap:5px;padding:6px 9px;border-radius:10px;background:#fff0c2;color:#8a5b05;font-weight:800}
 .profile-field{display:flex;flex-direction:column;gap:8px;color:#334155;font-size:0.8rem;font-weight:800}
 .profile-field input,.profile-field textarea{width:100%;padding:10px 12px;border:1px solid #dfe3e8;border-radius:12px;background:#fff;color:#0f172a;font-size:0.92rem;resize:vertical}
 .profile-field textarea{min-height:94px}
