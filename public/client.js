@@ -1515,12 +1515,6 @@ function isAwayFromChat() {
   return hidden || notFocused;
 }
 
-function containsSuspiciousClientText(text) {
-  const trimmed = String(text || '').trim();
-  if (!trimmed) return false;
-  return /(?:https?:\/\/|www\.|mailto:|javascript:|data:|<script|on\w+\s*=)/i.test(trimmed) || trimmed.length > 280;
-}
-
 function updateSecurityPanel(payload) {
   const safeMessage = payload && payload.message ? String(payload.message).replace(/\n/g, ' • ') : 'Chat je chránený pred podvodmi, škodlivým obsahom a útokmi.';
   if (securityBadge) {
@@ -3391,12 +3385,6 @@ function sendMessage() {
         : 'Emailové upozornenie o návštevách je vypnuté. Ak chceš zmeniť rozhodnutie, napíš HISTÓRIA ÁNO.',
       timestamp: new Date().toISOString()
     });
-    messageInput.value = '';
-    return;
-  }
-
-  if (containsSuspiciousClientText(text)) {
-    showToast('Správa obsahuje podozrivý obsah a nebola odoslaná.');
     messageInput.value = '';
     return;
   }

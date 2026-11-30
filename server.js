@@ -561,13 +561,6 @@ function containsSuspiciousPayload(value) {
   return false;
 }
 
-function isSuspiciousText(text) {
-  const trimmed = String(text || '').trim();
-  if (!trimmed) return false;
-  if (trimmed.length > MAX_MESSAGE_LENGTH) return true;
-  return SUSPICIOUS_PATTERN.test(trimmed);
-}
-
 function detectDangerousContent(text) {
   const value = String(text || '').trim();
   if (!value) return null;
@@ -1654,11 +1647,6 @@ io.on('connection', (socket) => {
       registerAntivirusStrike(socket, user, dangerous);
       return;
     }
-    if (isSuspiciousText(rawText)) {
-      socket.emit('system-message', `${SECURITY_BANNER} · správa obsahuje podozrivý obsah a nebola odoslaná.`);
-      return;
-    }
-
     const msg = {
       id: Date.now(),
       username: user.username || 'Správca',
@@ -1686,11 +1674,6 @@ io.on('connection', (socket) => {
       registerAntivirusStrike(socket, user, dangerous);
       return;
     }
-    if (isSuspiciousText(rawText)) {
-      socket.emit('system-message', `${SECURITY_BANNER} · oznam obsahuje podozrivý obsah a nebol odoslaný.`);
-      return;
-    }
-
     io.emit('system-message', `📢 ${user.username}: ${sanitizeProfanity(cleanedText)}`);
   });
 
@@ -1759,11 +1742,6 @@ io.on('connection', (socket) => {
       registerAntivirusStrike(socket, user, dangerous);
       return;
     }
-    if (isSuspiciousText(rawText)) {
-      socket.emit('system-message', `${SECURITY_BANNER} · súkromná správa obsahuje podozrivý obsah a nebola odoslaná.`);
-      return;
-    }
-
     const targetUsername = String(toId) === 'robot' ? ROBOT_NAME : (users.get(toId) ? users.get(toId).username : '');
     if (String(toId) === 'robot' || targetUsername === ROBOT_NAME) {
       const robotActivated = data && data.robotActivated === true;

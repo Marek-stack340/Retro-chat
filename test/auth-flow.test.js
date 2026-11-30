@@ -148,6 +148,18 @@ test('chat account authentication protects moderator access and roles', { timeou
   assert.match(quizWelcome.text, /25 otázok/);
   assert.match(quizWelcome.text, /9:00/);
 
+  const publicEmailMessage = 'Napíš mi na email@example.com alebo https://example.com a mailto:email@example.com';
+  const publicMessageEvent = waitForSocketEvent(ownerSocket, 'receive-message', (message) => message.username === 'viewer');
+  viewerSocket.emit('send-message', { text: publicEmailMessage, room: 'Spoločná' });
+  const [publicMessage] = await publicMessageEvent;
+  assert.equal(publicMessage.text, publicEmailMessage);
+
+  const privateEmailMessage = 'Môj email je email@example.com';
+  const privateMessageEvent = waitForSocketEvent(ownerSocket, 'receive-private-message', (message) => message.from === 'viewer');
+  viewerSocket.emit('send-private-message', { to: ownerSocket.id, text: privateEmailMessage });
+  const [privateMessage] = await privateMessageEvent;
+  assert.equal(privateMessage.text, privateEmailMessage);
+
   const quizInviteEvent = waitForSocketEvent(viewerSocket, 'quiz:invite');
   ownerSocket.emit('quiz:create-invite', { description: '10 otázok zo všeobecných vedomostí.' });
   const [quizInvite] = await quizInviteEvent;
