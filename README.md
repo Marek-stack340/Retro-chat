@@ -64,6 +64,21 @@ Accounts, bcrypt password hashes, and roles are stored in a private JSON file; n
 
 5. Sign in as the initialized owner. Other moderators must register accounts with passwords, then the owner can assign them the moderator role in the moderation center.
 
+Google sign-in
+
+1. In Google Cloud Console, configure the OAuth consent screen and create an OAuth client ID of type **Web application**.
+2. Add the exact callback URL to **Authorized redirect URIs**: `https://YOUR_DOMAIN/auth/google/callback` (use `http://localhost:3000/auth/google/callback` for local development).
+3. Add the credentials to the server's ignored `.env` file:
+
+	```sh
+	GOOGLE_CLIENT_ID=YOUR_WEB_CLIENT_ID
+	GOOGLE_CLIENT_SECRET=YOUR_WEB_CLIENT_SECRET
+	GOOGLE_REDIRECT_URI=https://YOUR_DOMAIN/auth/google/callback
+	```
+
+	Use the localhost callback URL in `GOOGLE_REDIRECT_URI` when testing locally. Never expose or commit the client secret.
+4. Restart the Node server. The first Google sign-in creates a chat account with a generated username and stores Google's stable subject ID in the private account file. Existing accounts are not automatically linked by email or username.
+
 Run one Node server process against this file store. Back up the JSON file securely; it contains bcrypt hashes and assigned roles.
 
 Weekly challenge streaks and gold cups are stored separately in `private/weekly-challenge.json` with private file permissions. Set `CHAT_WEEKLY_CHALLENGE_FILE` in the server environment to keep this file in another persistent location; back it up with the account file.

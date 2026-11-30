@@ -1,3 +1,11 @@
+const TICTACTOE_PENDING_TOKEN_KEY = 'chatPendingTicTacToeToken';
+const requestedTicTacToeToken = new URLSearchParams(window.location.search).get('ttt');
+if (requestedTicTacToeToken) {
+  localStorage.setItem(TICTACTOE_PENDING_TOKEN_KEY, requestedTicTacToeToken);
+  const cleanUrl = new URL(window.location.href);
+  cleanUrl.searchParams.delete('ttt');
+  window.history.replaceState({}, '', `${cleanUrl.pathname}${cleanUrl.search}${cleanUrl.hash}`);
+}
 const socket = io({ auth: { token: localStorage.getItem('chatAuthToken') || '' } });
 const messagesDiv = document.getElementById('messages');
 const sendBtn = document.getElementById('send-btn');
@@ -73,6 +81,7 @@ const gameLauncherButton = document.getElementById('game-launch-button');
 const gameModal = document.getElementById('game-modal');
 const gameTitle = document.getElementById('game-title');
 const gameBody = document.getElementById('game-body');
+let ticTacToeJoinPending = false;
 const gameClose = document.getElementById('game-close');
 const topicNameInput = document.getElementById('topic-name-input');
 const createTopicBtn = document.getElementById('create-topic-btn');
@@ -1708,6 +1717,7 @@ function renderGameLauncher() {
         <button class="game-button dice-game-button" type="button" data-game-choice="dice">🎲 Kocky</button>
         <button class="game-button word-game-button" type="button" data-game-choice="word">🔠 Hádanie slov</button>
         <button class="game-button sudoku-game-button" type="button" data-game-choice="sudoku">🧩 Sudoku</button>
+        <button class="game-button tic-tac-toe-game-button" type="button" data-game-choice="tic-tac-toe">⭕ Piškvorky</button>
         <button class="snake-game-button" type="button" data-game-choice="snake">🎮 Hadík</button>
       </div>
     </div>
@@ -1732,10 +1742,124 @@ function renderGameLauncher() {
       if (choice === 'sudoku') {
         showSudokuGame();
       }
+      if (choice === 'tic-tac-toe') {
+        renderTicTacToeSetup();
+      }
       if (choice === 'snake') {
         openSnakeGame();
       }
     });
+  });
+}
+
+function renderTicTacToeSetup() {
+  const opponents = activeUsers.filter((user) => user && user.id && user.id !== socket.id && user.username !== 'Chat');
+  openGameModal('Piškvorky');
+  gameBody.innerHTML = `
+    <div class="game-card">
+      <h3>Vyber si súpera</h3>
+      <p>Hraj proti robotovi, pozvi niekoho z chatu alebo vytvor odkaz na zdieľanie mimo chatu.</p>
+      <div class="tic-tac-toe-setup-actions">
+        <button class="game-action-btn" type="button" id="tic-tac-toe-play-robot">Hrať proti robotovi</button>
+        <label class="tic-tac-toe-opponent-label" for="tic-tac-toe-opponent">Hráč v chate</label>
+        <select class="game-select" id="tic-tac-toe-opponent" ${opponents.length ? '' : 'disabled'}>
+          ${opponents.length
+    ? opponents.map((user) => `<option value="${escapeHtml(user.id)}">${escapeHtml(user.username)}</option>`).join('')
+    : '<option value="">Nikto ďalší nie je online</option>'}
+        </select>
+        <button class="game-action-btn" type="button" id="tic-tac-toe-invite-online" ${opponents.length ? '' : 'disabled'}>Pozvať hráča</button>
+        <button class="game-secondary-btn" type="button" id="tic-tac-toe-create-link">Vytvoriť odkaz na zdieľanie</button>
+      </div>
+    </div>
+  `;
+
+  document.getElementById('tic-tac-toe-play-robot')?.addEventListener('click', () => createTicTacToeGame('robot'));
+  document.getElementById('tic-tac-toe-invite-online')?.addEventListener('click', () => {
+    const targetId = document.getElementById('tic-tac-toe-opponent')?.value;
+    if (targetId) createTicTacToeGame('online', targetId);
+  });
+  document.getElementById('tic-tac-toe-create-link')?.addEventListener('click', () => createTicTacToeGame('external'));
+}
+
+function createTicTacToeGame(mode, targetId) {
+  socket.emit('tic-tac-toe:create', { mode, targetId }, (result) => {
+    if (!result || !result.ok) {
+      showToast((result && result.message) || 'Hru sa nepodarilo vytvoriť.');
+      return;
+    }
+    if (mode === 'external') showToast('Hra je pripravená. Zdieľaj pozvánku so spoluhráčom.');
+  });
+}
+
+function renderTicTacToeState(game) {
+  if (!game || !game.gameId) return;
+  const gameStatus = game.status === 'waiting'
+    ? `Čaká sa na spoluhráča. ${game.hostName} hrá za X.`
+    : game.status === 'finished'
+      ? game.winner === 'draw'
+        ? 'Remíza.'
+        : game.winner === game.yourSymbol ? 'Vyhral/a si!' : `${game.opponentName || game.hostName} vyhral/a.`
+      : game.turn === game.yourSymbol ? 'Si na ťahu.' : 'Na ťahu je súper.';
+  const canPlay = game.status === 'active' && game.turn === game.yourSymbol;
+
+  openGameModal('Piškvorky');
+  gameBody.innerHTML = `
+    <div class="game-card tic-tac-toe-card">
+      <div class="tic-tac-toe-players"><span>${escapeHtml(game.hostName)} · X</span><span>${escapeHtml(game.opponentName || 'Čaká sa na spoluhráča')} · O</span></div>
+      <div class="tic-tac-toe-board" role="grid" aria-label="Hracia doska piškvoriek">
+        ${game.board.map((cell, index) => `<button class="tic-tac-toe-cell${cell ? ` ${cell.toLowerCase()}` : ''}" type="button" role="gridcell" data-tic-tac-toe-cell="${index}" aria-label="Políčko ${index + 1}${cell ? `, ${cell}` : ''}" ${!canPlay || cell ? 'disabled' : ''}>${cell || ''}</button>`).join('')}
+      </div>
+      <div class="game-status" role="status">${escapeHtml(gameStatus)}</div>
+      ${game.inviteToken ? '<button class="game-action-btn" type="button" id="tic-tac-toe-share">Zdieľať pozvánku</button>' : ''}
+    </div>
+    <button class="game-secondary-btn" type="button" id="tic-tac-toe-back">Späť na hry</button>
+  `;
+
+  gameBody.querySelectorAll('[data-tic-tac-toe-cell]').forEach((cell) => {
+    cell.addEventListener('click', () => {
+      socket.emit('tic-tac-toe:move', { gameId: game.gameId, index: Number(cell.dataset.ticTacToeCell) }, (result) => {
+        if (result && !result.ok) showToast(result.reason || 'Ťah sa nepodarilo vykonať.');
+      });
+    });
+  });
+  document.getElementById('tic-tac-toe-share')?.addEventListener('click', () => shareTicTacToeInvite(game));
+  document.getElementById('tic-tac-toe-back')?.addEventListener('click', renderGameLauncher);
+}
+
+async function shareTicTacToeInvite(game) {
+  if (!game || !game.inviteToken) return;
+  const inviteUrl = new URL('/chat', window.location.origin);
+  inviteUrl.searchParams.set('ttt', game.inviteToken);
+  const gameNoun = game.gameName === 'Piškvorky' ? 'piškvorkiek' : game.gameName.toLowerCase();
+  const caption = `${currentUsername} Hľadá spoluhráča na hranie ${gameNoun}.`;
+  const message = `${caption} ${inviteUrl.toString()}`;
+
+  if (navigator.share) {
+    try {
+      await navigator.share({ title: `Pozvánka na ${game.gameName}`, text: caption, url: inviteUrl.toString() });
+      return;
+    } catch (error) {
+      if (error.name === 'AbortError') return;
+    }
+  }
+  try {
+    await navigator.clipboard.writeText(message);
+    showToast('Pozvánka s odkazom sa skopírovala. Môžeš ju poslať emailom alebo cez inú aplikáciu.');
+  } catch (_) {
+    showToast(message);
+  }
+}
+
+function joinPendingTicTacToeInvite() {
+  const token = localStorage.getItem(TICTACTOE_PENDING_TOKEN_KEY);
+  if (!token || ticTacToeJoinPending) return;
+  ticTacToeJoinPending = true;
+  socket.emit('tic-tac-toe:join', { token }, (result) => {
+    ticTacToeJoinPending = false;
+    localStorage.removeItem(TICTACTOE_PENDING_TOKEN_KEY);
+    if (!result || !result.ok) {
+      showToast((result && result.message) || 'Pozvánka na piškvorky už nie je platná.');
+    }
   });
 }
 
@@ -3251,6 +3375,15 @@ socket.on('quiz:invite-expired', ({ id } = {}) => {
   invite?.remove();
 });
 
+socket.on('tic-tac-toe:state', renderTicTacToeState);
+
+socket.on('tic-tac-toe:invitation', ({ token, from, gameName } = {}) => {
+  if (!token || !window.confirm(`${from || 'Používateľ'} ťa pozýva zahrať si ${gameName || 'hru'}. Prijať pozvánku?`)) return;
+  socket.emit('tic-tac-toe:join', { token }, (result) => {
+    if (!result || !result.ok) showToast((result && result.message) || 'Pozvánka už nie je platná.');
+  });
+});
+
 socket.on('quiz:daily-start', ({ dailyKey } = {}) => {
   if (!dailyKey || localStorage.getItem(DAILY_AUTO_QUIZ_STARTED_KEY) === dailyKey) return;
   localStorage.setItem(DAILY_AUTO_QUIZ_STARTED_KEY, dailyKey);
@@ -3346,7 +3479,10 @@ socket.on('user-list', (users) => {
   updateModerationAccess();
 });
 
-socket.on('security-banner', updateSecurityPanel);
+socket.on('security-banner', (payload) => {
+  updateSecurityPanel(payload);
+  joinPendingTicTacToeInvite();
+});
 socket.on('antivirus-status', (payload) => updateSecurityPanel(payload));
 
 socket.on('message-reaction-updated', ({ messageId, reactions }) => {

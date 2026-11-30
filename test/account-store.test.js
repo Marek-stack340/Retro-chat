@@ -11,7 +11,7 @@ test('account store persists account hashes and roles with private permissions',
   const filePath = path.join(directory, 'accounts.json');
   const passwordHash = await bcrypt.hash('test-password', 4);
   const accounts = new Map([
-    [accountKey('Marek'), { username: 'Marek', passwordHash, role: 'owner' }]
+    [accountKey('Marek'), { username: 'Marek', passwordHash, role: 'owner', googleSubject: 'google-subject-123' }]
   ]);
 
   try {
@@ -21,6 +21,7 @@ test('account store persists account hashes and roles with private permissions',
 
     assert.equal(account.username, 'Marek');
     assert.equal(account.role, 'owner');
+    assert.equal(account.googleSubject, 'google-subject-123');
     assert.equal(await bcrypt.compare('test-password', account.passwordHash), true);
     assert.equal(await verifyAccountPassword(account, 'test-password'), true);
     assert.equal(await verifyAccountPassword(account, 'wrong-password'), false);

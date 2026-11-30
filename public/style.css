@@ -334,6 +334,7 @@ body.ban-screen-active{overflow:hidden}
 .dice-game-button{background:linear-gradient(135deg,#fcd34d 0%,#f59e0b 100%);color:#3a2203}
 .word-game-button{background:linear-gradient(135deg,#c4b5fd 0%,#8b5cf6 100%);color:#f5f3ff}
 .sudoku-game-button{background:linear-gradient(135deg,#f9a8d4 0%,#ec4899 100%);color:#fff7fb}
+.tic-tac-toe-game-button{background:linear-gradient(135deg,#fbbf24 0%,#d97706 100%);color:#422006}
 .snake-game-button{width:100%;padding:10px 12px;border:none;border-radius:12px;background:linear-gradient(135deg,#34d399 0%,#10b981 100%);color:#052e16;font-weight:800;cursor:pointer;box-shadow:0 10px 18px rgba(16,185,129,0.18)}
 .game-modal{position:absolute;inset:0;background:rgba(15,23,42,0.62);display:flex;align-items:center;justify-content:center;z-index:680;padding:20px}
 .game-panel{position:relative;width:min(760px,100%);padding:22px;border-radius:22px;background:#ffffff;border:1px solid rgba(148,163,184,0.35);box-shadow:0 30px 70px rgba(15,23,42,0.22)}
@@ -354,6 +355,15 @@ body.ban-screen-active{overflow:hidden}
 .game-status{font-size:0.82rem;font-weight:700;color:#475569}
 .game-text-input,.game-select{width:100%;padding:10px 12px;border:1px solid #dfe3e8;border-radius:12px;background:#fff;color:#0f172a}
 .game-answer-row{display:flex;gap:8px;flex-wrap:wrap}
+.tic-tac-toe-setup-actions{display:grid;gap:10px;margin-top:12px}
+.tic-tac-toe-opponent-label{font-size:0.8rem;font-weight:800;color:#334155}
+.tic-tac-toe-setup-actions button:disabled{opacity:0.48;cursor:not-allowed}
+.tic-tac-toe-players{display:flex;justify-content:space-between;gap:10px;margin-bottom:12px;color:#334155;font-size:0.82rem;font-weight:800}
+.tic-tac-toe-board{display:grid;grid-template-columns:repeat(10,minmax(0,1fr));gap:1px;width:min(100%,520px);aspect-ratio:1;margin:0 auto 14px;padding:2px;overflow:hidden;border:5px solid #98764e;border-radius:8px;background:#38271b;box-shadow:0 6px 12px rgba(56,39,27,0.2)}
+.tic-tac-toe-cell{display:grid;place-items:center;min-width:0;aspect-ratio:1;border:0;border-radius:0;background:#fffefa;color:#1d4ed8;font-size:clamp(1rem,4vw,2.25rem);font-weight:900;cursor:pointer}
+.tic-tac-toe-cell.o{color:#dc2626}
+.tic-tac-toe-cell:disabled{cursor:default}
+.tic-tac-toe-card>.game-status{text-align:center;margin:10px 0}
 .game-answer-row input{flex:1 1 180px}
 .game-result{padding:12px 14px;border-radius:12px;background:#ecfdf5;border:1px solid #a7f3d0;color:#065f46;font-weight:700}
 .game-result.fail{background:#fef2f2;border-color:#fecaca;color:#991b1b}
@@ -541,6 +551,10 @@ body.ban-screen-active{overflow:hidden}
 .entry-card label{font-size:0.95rem;font-weight:700;color:#334155}
 .entry-card input{padding:12px 14px;border-radius:12px;border:1px solid rgba(148,163,184,0.35);background:#fff;color:#0f172a}
 .entry-card button{padding:12px 16px;border:none;border-radius:12px;background:linear-gradient(135deg,#1d4ed8 0%,#2563eb 100%);color:#fff;font-weight:800;cursor:pointer;box-shadow:0 12px 22px rgba(37,99,235,0.18)}
+.entry-card .google-signin-button{display:flex;align-items:center;justify-content:center;gap:14px;min-height:60px;padding:12px 20px;border:1px solid #9aa0a6;border-radius:999px;background:#f8f9fa;color:#111;font-size:1.12rem;font-weight:500;box-shadow:0 2px 4px rgba(60,64,67,0.25);transition:background 0.15s ease,box-shadow 0.15s ease}
+.entry-card .google-signin-button:hover{background:#fff;box-shadow:0 3px 7px rgba(60,64,67,0.3)}
+.google-signin-button svg{width:30px;height:30px;flex:none}
+.google-signin-button span{line-height:1.2}
 .entry-note{margin:0;color:#475569;font-size:0.92rem;line-height:1.5}
 .registration-card{margin-top:22px;background:linear-gradient(180deg,#fffefc 0%,#f4f7ff 100%);border:1px solid rgba(99,102,241,0.12);border-radius:22px;padding:22px 20px;box-shadow:0 14px 28px rgba(82,88,112,0.05)}
 .registration-header{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:18px}

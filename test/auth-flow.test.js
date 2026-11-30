@@ -62,7 +62,10 @@ test('chat account authentication protects moderator access and roles', { timeou
       ...process.env,
       PORT: String(port),
       CHAT_ACCOUNTS_FILE: accountsFile,
-      CHAT_WEEKLY_CHALLENGE_FILE: path.join(directory, 'weekly-challenge.json')
+      CHAT_WEEKLY_CHALLENGE_FILE: path.join(directory, 'weekly-challenge.json'),
+      GOOGLE_CLIENT_ID: 'test-client-id.apps.googleusercontent.com',
+      GOOGLE_CLIENT_SECRET: 'test-client-secret',
+      GOOGLE_REDIRECT_URI: `${baseUrl}/auth/google/callback`
     },
     stdio: ['ignore', 'ignore', 'pipe']
   });
@@ -94,6 +97,23 @@ test('chat account authentication protects moderator access and roles', { timeou
     }
   }
   assert.equal(ready, true, `server did not start: ${serverErrors}`);
+
+  const googleStartResponse = await fetch(`${baseUrl}/auth/google`, { redirect: 'manual' });
+  assert.equal(googleStartResponse.status, 302);
+  const googleAuthorizationUrl = new URL(googleStartResponse.headers.get('location'));
+  assert.equal(googleAuthorizationUrl.origin, 'https://accounts.google.com');
+  assert.equal(googleAuthorizationUrl.searchParams.get('client_id'), 'test-client-id.apps.googleusercontent.com');
+  assert.equal(googleAuthorizationUrl.searchParams.get('redirect_uri'), `${baseUrl}/auth/google/callback`);
+  assert.equal(googleAuthorizationUrl.searchParams.get('code_challenge_method'), 'S256');
+  assert.match(googleAuthorizationUrl.searchParams.get('code_challenge') || '', /^[A-Za-z0-9_-]{43}$/);
+  assert.match(googleStartResponse.headers.get('set-cookie') || '', /HttpOnly/);
+
+  const invalidGoogleCallback = await fetch(`${baseUrl}/auth/google/callback?state=wrong&code=test`, {
+    headers: { Cookie: googleStartResponse.headers.get('set-cookie').split(';')[0] },
+    redirect: 'manual'
+  });
+  assert.equal(invalidGoogleCallback.status, 303);
+  assert.equal(invalidGoogleCallback.headers.get('location'), '/?google_auth_error=failed');
 
   const anonymousOwner = await postJson(baseUrl, '/api/enter', { username: 'OwnerOne', password: '' });
   assert.equal(anonymousOwner.status, 400);

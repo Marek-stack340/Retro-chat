@@ -82,6 +82,15 @@
           <label for="entry-password">Heslo účtu (prázdne = hosť)</label>
           <input id="entry-password" name="password" type="password" autocomplete="current-password" placeholder="Pri prvom vstupe vytvorí účet">
           <button type="submit">Vstúpiť</button>
+          <button class="google-signin-button" id="google-signin-button" type="button">
+            <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+              <path fill="#4285F4" d="M23.49 12.27c0-.74-.07-1.45-.19-2.14H12v4.05h6.44a5.5 5.5 0 0 1-2.39 3.61v3.03h3.87c2.27-2.09 3.57-5.17 3.57-8.55z"/>
+              <path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.93l-3.87-3.03c-1.08.72-2.46 1.15-4.06 1.15-3.12 0-5.76-2.11-6.7-4.95H1.3v3.11A12 12 0 0 0 12 24z"/>
+              <path fill="#FBBC05" d="M5.3 14.24a7.2 7.2 0 0 1 0-4.48V6.65H1.3a12 12 0 0 0 0 10.7l4-3.11z"/>
+              <path fill="#EA4335" d="M12 4.77c1.77 0 3.36.61 4.61 1.82l3.45-3.45C17.94 1.17 15.23 0 12 0A12 12 0 0 0 1.3 6.65l4 3.11c.94-2.84 3.58-4.99 6.7-4.99z"/>
+            </svg>
+            <span>Pokračovať cez Google</span>
+          </button>
         </form>
       </section>
 
@@ -199,6 +208,7 @@
       const nickInput = document.getElementById('entry-nick');
       const form = document.getElementById('entry-form');
       const registerForm = document.getElementById('register-form');
+      const googleSignInButton = document.getElementById('google-signin-button');
       const leaderboardBody = document.getElementById('leaderboard-body');
       const landingLogout = document.getElementById('landing-logout');
       const leaderboardKey = 'oddychLeaderboardV1';
@@ -286,6 +296,23 @@
       }
 
       renderLeaderboard();
+
+      const googleAuthError = new URLSearchParams(window.location.search).get('google_auth_error');
+      const googleAuthErrorMessages = {
+        not_configured: 'Prihlásenie cez Google ešte nie je nakonfigurované.',
+        cancelled: 'Prihlásenie cez Google bolo zrušené.',
+        failed: 'Prihlásenie cez Google zlyhalo. Skús to znova.'
+      };
+      if (googleAuthError && googleAuthErrorMessages[googleAuthError]) {
+        alert(googleAuthErrorMessages[googleAuthError]);
+        const cleanUrl = new URL(window.location.href);
+        cleanUrl.searchParams.delete('google_auth_error');
+        window.history.replaceState({}, '', `${cleanUrl.pathname}${cleanUrl.search}${cleanUrl.hash}`);
+      }
+
+      googleSignInButton?.addEventListener('click', () => {
+        window.location.assign('/auth/google');
+      });
 
       landingLogout?.addEventListener('click', (event) => {
         event.preventDefault();

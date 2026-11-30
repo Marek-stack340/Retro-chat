@@ -12,6 +12,11 @@ const {
   recordDailyVisit,
   saveWeeklyChallengeStore
 } = require('./weekly-challenge-store');
+const {
+  applyTicTacToeMove,
+  chooseRobotMove,
+  createTicTacToeGame
+} = require('./tic-tac-toe');
 const nodemailer = require('nodemailer');
 const { ROBOT_NAME, generateRobotReply, generateRobotReplyFromApi } = require('./bot');
 const { buildBanScreenData, buildKickScreenData } = require('./ban-utils');
@@ -192,6 +197,12 @@ const DAILY_QUIZ_TIME_ZONE = 'Europe/Bratislava';
 const DAILY_QUIZ_JOIN_WINDOW_MS = 15 * 60 * 1000;
 let activeDailyQuiz = null;
 let lastDailyQuizKey = null;
+const ticTacToeGames = new Map();
+const ticTacToeInviteTokens = new Map();
+const TICTACTOE_INVITE_TTL_MS = 24 * 60 * 60 * 1000;
+const googleOAuthStates = new Map();
+const GOOGLE_OAUTH_CALLBACK_PATH = '/auth/google/callback';
+const GOOGLE_OAUTH_STATE_TTL_MS = 10 * 60 * 1000;
 const banList = new Map();
 const authTokens = new Map();
 const moderationReports = [];
@@ -210,6 +221,9 @@ function readLocalSecret(key) {
 }
 const accountsFilePath = readLocalSecret('CHAT_ACCOUNTS_FILE') || path.join(__dirname, 'private', 'accounts.json');
 const accounts = loadAccountStore(accountsFilePath);
+const googleOAuthClientId = readLocalSecret('GOOGLE_CLIENT_ID').trim();
+const googleOAuthClientSecret = readLocalSecret('GOOGLE_CLIENT_SECRET').trim();
+const googleOAuthRedirectUri = readLocalSecret('GOOGLE_REDIRECT_URI').trim();
 if (!Array.from(accounts.values()).some((account) => account.role === 'owner')) {
   console.warn('No owner account is configured. Run npm run accounts:init before granting moderator roles.');
 }
@@ -400,6 +414,40 @@ function sendDailyQuizInvitation(targetUser) {
 
 function broadcastUserList() {
   io.emit('user-list', getVisibleUsers());
+}
+
+function pruneTicTacToeGames() {
+  const now = Date.now();
+  ticTacToeGames.forEach((game, gameId) => {
+    if (now - game.createdAt <= TICTACTOE_INVITE_TTL_MS) return;
+    ticTacToeGames.delete(gameId);
+    ticTacToeInviteTokens.delete(game.token);
+  });
+}
+
+function sendTicTacToeGameState(game) {
+  const playerIds = [game.hostSocketId, game.opponentSocketId].filter((id) => id && id !== 'robot');
+  playerIds.forEach((playerId) => {
+    const playerSocket = io.sockets.sockets.get(playerId);
+    if (!playerSocket) return;
+    playerSocket.emit('tic-tac-toe:state', {
+      gameId: game.id,
+      gameName: 'Piškvorky',
+      mode: game.mode,
+      inviteToken: playerId === game.hostSocketId && game.mode === 'external' && game.status === 'waiting' ? game.token : null,
+      hostName: game.hostName,
+      opponentName: game.opponentName || 'Čaká sa na spoluhráča',
+      board: [...game.board],
+      turn: game.turn,
+      status: game.status,
+      winner: game.winner,
+      yourSymbol: playerId === game.hostSocketId ? 'X' : 'O'
+    });
+  });
+}
+
+function acknowledgeGameEvent(acknowledge, result) {
+  if (typeof acknowledge === 'function') acknowledge(result);
 }
 
 function maybeStartDailyQuiz() {
@@ -671,6 +719,90 @@ function createAuthToken(username) {
   return token;
 }
 
+function getGoogleOAuthConfiguration() {
+  if (!googleOAuthClientId || !googleOAuthClientSecret || !googleOAuthRedirectUri) return null;
+  try {
+    const redirectUrl = new URL(googleOAuthRedirectUri);
+    const localHost = ['localhost', '127.0.0.1', '[::1]'].includes(redirectUrl.hostname);
+    if (redirectUrl.pathname !== GOOGLE_OAUTH_CALLBACK_PATH || redirectUrl.search || redirectUrl.hash) return null;
+    if (redirectUrl.protocol !== 'https:' && !(redirectUrl.protocol === 'http:' && localHost)) return null;
+    return { clientId: googleOAuthClientId, clientSecret: googleOAuthClientSecret, redirectUri: googleOAuthRedirectUri };
+  } catch (_) {
+    return null;
+  }
+}
+
+function getRequestCookie(req, name) {
+  const cookies = String(req.headers.cookie || '').split(';');
+  const cookie = cookies.map((part) => part.trim()).find((part) => part.startsWith(`${name}=`));
+  return cookie ? cookie.slice(name.length + 1) : '';
+}
+
+function setGoogleOAuthStateCookie(res, state, secure) {
+  const secureAttribute = secure ? '; Secure' : '';
+  res.setHeader('Set-Cookie', `google_oauth_state=${state}; Max-Age=600; Path=${GOOGLE_OAUTH_CALLBACK_PATH}; HttpOnly; SameSite=Lax${secureAttribute}`);
+}
+
+function clearGoogleOAuthStateCookie(res, secure) {
+  const secureAttribute = secure ? '; Secure' : '';
+  res.setHeader('Set-Cookie', `google_oauth_state=; Max-Age=0; Path=${GOOGLE_OAUTH_CALLBACK_PATH}; HttpOnly; SameSite=Lax${secureAttribute}`);
+}
+
+function redirectGoogleOAuthError(res, error) {
+  const target = new URL('/', 'http://localhost');
+  target.searchParams.set('google_auth_error', error);
+  res.redirect(303, `${target.pathname}${target.search}`);
+}
+
+function getGoogleUsername(profile) {
+  const profileName = profile.given_name || profile.name || String(profile.email || '').split('@')[0];
+  let base = Array.from(String(profileName).normalize('NFKC').replace(/[^\p{L}0-9_]/gu, '')).slice(0, 20).join('');
+  if (Array.from(base).length < 3) base = 'GoogleUser';
+
+  for (let suffixNumber = 1; suffixNumber < 1000000; suffixNumber += 1) {
+    const suffix = suffixNumber === 1 ? '' : String(suffixNumber);
+    const stem = Array.from(base).slice(0, 20 - Array.from(suffix).length).join('');
+    const username = `${stem}${suffix}`;
+    if (!accounts.has(accountKey(username))) return username;
+  }
+  throw new Error('Nepodarilo sa vytvoriť jedinečnú prezývku.');
+}
+
+async function findOrCreateGoogleAccount(profile) {
+  const existing = Array.from(accounts.values()).find((account) => account.googleSubject === profile.sub);
+  if (existing) return existing;
+
+  const username = getGoogleUsername(profile);
+  const passwordHash = await bcrypt.hash(crypto.randomBytes(32).toString('base64url'), 10);
+  const existingAfterHash = Array.from(accounts.values()).find((account) => account.googleSubject === profile.sub);
+  if (existingAfterHash) return existingAfterHash;
+
+  const uniqueUsername = accounts.has(accountKey(username)) ? getGoogleUsername(profile) : username;
+  const account = { username: uniqueUsername, passwordHash, role: 'user', googleSubject: profile.sub };
+  const key = accountKey(uniqueUsername);
+  accounts.set(key, account);
+  try {
+    saveAccountStore(accountsFilePath, accounts);
+  } catch (error) {
+    accounts.delete(key);
+    throw new Error('Google účet sa nepodarilo bezpečne uložiť.');
+  }
+  revokeGuestSessionsForUsername(uniqueUsername);
+  return account;
+}
+
+function sendGoogleOAuthSuccess(res, account) {
+  const token = createAuthToken(account.username);
+  const nonce = crypto.randomBytes(18).toString('base64');
+  const safeJson = (value) => JSON.stringify(value).replace(/[<>&]/g, (character) => ({
+    '<': '\\u003c',
+    '>': '\\u003e',
+    '&': '\\u0026'
+  })[character]);
+  res.setHeader('Content-Security-Policy', `default-src 'none'; script-src 'nonce-${nonce}'; base-uri 'none'; frame-ancestors 'none'`);
+  res.type('html').send(`<!doctype html><html lang="sk"><meta charset="utf-8"><title>Prihlásenie</title><body><p>Prihlasujem ťa…</p><script nonce="${nonce}">try{localStorage.setItem('chatUsername',${safeJson(account.username)});localStorage.setItem('chatRegistered','true');localStorage.setItem('chatAuthToken',${safeJson(token)});localStorage.setItem('chatUserRole',${safeJson(account.role || 'user')});location.replace('/chat')}catch(e){document.body.textContent='Prihlásenie sa nepodarilo. Vráť sa na úvodnú stránku a skús to znova.'}</script></body></html>`);
+}
+
 function hasSmtpConfiguration() {
   return Boolean(process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS);
 }
@@ -884,6 +1016,88 @@ app.post('/api/login', loginLimiter, async (req, res) => {
   }
 });
 
+app.get('/auth/google', loginLimiter, (req, res) => {
+  const configuration = getGoogleOAuthConfiguration();
+  if (!configuration) return redirectGoogleOAuthError(res, 'not_configured');
+
+  const now = Date.now();
+  for (const [state, record] of googleOAuthStates.entries()) {
+    if (record.expiresAt <= now) googleOAuthStates.delete(state);
+  }
+  if (googleOAuthStates.size >= 1000) return redirectGoogleOAuthError(res, 'unavailable');
+
+  const state = crypto.randomBytes(32).toString('base64url');
+  const verifier = crypto.randomBytes(32).toString('base64url');
+  const challenge = crypto.createHash('sha256').update(verifier).digest('base64url');
+  googleOAuthStates.set(state, { verifier, expiresAt: now + GOOGLE_OAUTH_STATE_TTL_MS });
+  const redirectUrl = new URL(configuration.redirectUri);
+  setGoogleOAuthStateCookie(res, state, redirectUrl.protocol === 'https:');
+
+  const authorizationUrl = new URL('https://accounts.google.com/o/oauth2/v2/auth');
+  authorizationUrl.searchParams.set('client_id', configuration.clientId);
+  authorizationUrl.searchParams.set('redirect_uri', configuration.redirectUri);
+  authorizationUrl.searchParams.set('response_type', 'code');
+  authorizationUrl.searchParams.set('scope', 'openid email profile');
+  authorizationUrl.searchParams.set('state', state);
+  authorizationUrl.searchParams.set('code_challenge', challenge);
+  authorizationUrl.searchParams.set('code_challenge_method', 'S256');
+  authorizationUrl.searchParams.set('prompt', 'select_account');
+  res.redirect(302, authorizationUrl.toString());
+});
+
+app.get(GOOGLE_OAUTH_CALLBACK_PATH, loginLimiter, async (req, res) => {
+  const configuration = getGoogleOAuthConfiguration();
+  const redirectUrl = configuration ? new URL(configuration.redirectUri) : null;
+  clearGoogleOAuthStateCookie(res, redirectUrl ? redirectUrl.protocol === 'https:' : req.secure);
+
+  if (!configuration) return redirectGoogleOAuthError(res, 'not_configured');
+  if (req.query.error) return redirectGoogleOAuthError(res, req.query.error === 'access_denied' ? 'cancelled' : 'failed');
+
+  const state = String(req.query.state || '');
+  const stateRecord = googleOAuthStates.get(state);
+  googleOAuthStates.delete(state);
+  if (!state || getRequestCookie(req, 'google_oauth_state') !== state || !stateRecord || stateRecord.expiresAt <= Date.now()) {
+    return redirectGoogleOAuthError(res, 'failed');
+  }
+
+  const code = String(req.query.code || '');
+  if (!code || code.length > 4096) return redirectGoogleOAuthError(res, 'failed');
+
+  try {
+    const tokenResponse = await fetch('https://oauth2.googleapis.com/token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        code,
+        client_id: configuration.clientId,
+        client_secret: configuration.clientSecret,
+        redirect_uri: configuration.redirectUri,
+        grant_type: 'authorization_code',
+        code_verifier: stateRecord.verifier
+      }),
+      signal: AbortSignal.timeout(10000)
+    });
+    const tokenData = await tokenResponse.json().catch(() => ({}));
+    if (!tokenResponse.ok || !tokenData.access_token) throw new Error('Google token exchange failed.');
+
+    const profileResponse = await fetch('https://openidconnect.googleapis.com/v1/userinfo', {
+      headers: { Authorization: `Bearer ${tokenData.access_token}` },
+      signal: AbortSignal.timeout(10000)
+    });
+    const profile = await profileResponse.json().catch(() => ({}));
+    if (!profileResponse.ok || typeof profile.sub !== 'string' || !/^[A-Za-z0-9_-]{1,255}$/.test(profile.sub)
+      || profile.email_verified !== true || typeof profile.email !== 'string') {
+      throw new Error('Google profile is not verified.');
+    }
+
+    const account = await findOrCreateGoogleAccount(profile);
+    sendGoogleOAuthSuccess(res, account);
+  } catch (_) {
+    console.error('[google-oauth] Sign-in failed.');
+    redirectGoogleOAuthError(res, 'failed');
+  }
+});
+
 io.on('connection', (socket) => {
   console.log('connected', socket.id);
   socket.emit('load-messages', messages);
@@ -1017,6 +1231,81 @@ io.on('connection', (socket) => {
       io.emit('quiz:invite-expired', { id: invite.id });
     }, QUIZ_INVITE_DURATION_MS);
     quizInviteExpiryTimer.unref?.();
+  });
+
+  socket.on('tic-tac-toe:create', (data, acknowledge) => {
+    pruneTicTacToeGames();
+    const host = users.get(socket.id);
+    if (!host) return acknowledgeGameEvent(acknowledge, { ok: false, message: 'Najprv sa prihlás do chatu.' });
+
+    const mode = data && data.mode;
+    if (!['robot', 'online', 'external'].includes(mode)) {
+      return acknowledgeGameEvent(acknowledge, { ok: false, message: 'Vybraný režim hry nie je platný.' });
+    }
+
+    const target = mode === 'online' ? users.get(String(data.targetId || '')) : null;
+    if (mode === 'online' && (!target || target.id === socket.id)) {
+      return acknowledgeGameEvent(acknowledge, { ok: false, message: 'Vybraný hráč už nie je v chate.' });
+    }
+
+    const token = crypto.randomBytes(24).toString('base64url');
+    const game = createTicTacToeGame({
+      id: crypto.randomBytes(12).toString('hex'),
+      token,
+      hostSocketId: socket.id,
+      hostName: host.username,
+      mode,
+      targetSocketId: target ? target.id : null
+    });
+    ticTacToeGames.set(game.id, game);
+    ticTacToeInviteTokens.set(token, game.id);
+
+    if (target) {
+      const targetSocket = io.sockets.sockets.get(target.id);
+      targetSocket?.emit('tic-tac-toe:invitation', {
+        token,
+        from: host.username,
+        gameName: 'Piškvorky'
+      });
+    }
+
+    acknowledgeGameEvent(acknowledge, { ok: true, gameId: game.id, token, mode });
+    sendTicTacToeGameState(game);
+  });
+
+  socket.on('tic-tac-toe:join', (data, acknowledge) => {
+    pruneTicTacToeGames();
+    const user = users.get(socket.id);
+    const token = String(data && data.token || '');
+    const gameId = ticTacToeInviteTokens.get(token);
+    const game = gameId ? ticTacToeGames.get(gameId) : null;
+    if (!user || !game || game.mode === 'robot' || game.status !== 'waiting') {
+      return acknowledgeGameEvent(acknowledge, { ok: false, message: 'Pozvánka na hru je neplatná alebo už použitá.' });
+    }
+    if (game.hostSocketId === socket.id || (game.targetSocketId && game.targetSocketId !== socket.id)) {
+      return acknowledgeGameEvent(acknowledge, { ok: false, message: 'Túto pozvánku nemôžeš prijať.' });
+    }
+
+    game.opponentSocketId = socket.id;
+    game.opponentName = user.username;
+    game.status = 'active';
+    ticTacToeInviteTokens.delete(token);
+    acknowledgeGameEvent(acknowledge, { ok: true, gameId: game.id });
+    sendTicTacToeGameState(game);
+  });
+
+  socket.on('tic-tac-toe:move', (data, acknowledge) => {
+    const game = ticTacToeGames.get(String(data && data.gameId || ''));
+    const result = applyTicTacToeMove(game, socket.id, Number(data && data.index));
+    if (!result.ok) return acknowledgeGameEvent(acknowledge, result);
+
+    if (game.mode === 'robot' && game.status === 'active' && game.turn === 'O') {
+      const robotMove = chooseRobotMove(game.board);
+      if (Number.isInteger(robotMove)) applyTicTacToeMove(game, 'robot', robotMove);
+    }
+
+    sendTicTacToeGameState(game);
+    acknowledgeGameEvent(acknowledge, { ok: true });
   });
 
   socket.on('command', (data) => {
@@ -1794,6 +2083,19 @@ io.on('connection', (socket) => {
     moderationPanelUnlocks.delete(socket.id);
     moderationPanelFailures.delete(socket.id);
     const leavingUser = users.get(socket.id);
+    ticTacToeGames.forEach((game, gameId) => {
+      if (game.hostSocketId !== socket.id && game.opponentSocketId !== socket.id) return;
+      if (game.status === 'waiting') {
+        ticTacToeGames.delete(gameId);
+        ticTacToeInviteTokens.delete(game.token);
+        return;
+      }
+      if (game.status === 'active') {
+        game.status = 'finished';
+        game.winner = game.hostSocketId === socket.id ? 'O' : 'X';
+        sendTicTacToeGameState(game);
+      }
+    });
     users.delete(socket.id);
     broadcastUserList();
   });

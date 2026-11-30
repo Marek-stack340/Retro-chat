@@ -21,6 +21,9 @@ function validateAccount(account) {
   if (!allowedRoles.has(account.role)) {
     throw new Error(`Účet ${account.username} má neplatnú rolu.`);
   }
+  if (account.googleSubject !== undefined && (typeof account.googleSubject !== 'string' || !/^[A-Za-z0-9_-]{1,255}$/.test(account.googleSubject))) {
+    throw new Error(`Účet ${account.username} má neplatnú Google identitu.`);
+  }
 }
 
 function loadAccountStore(filePath) {
@@ -43,14 +46,20 @@ function loadAccountStore(filePath) {
   }
 
   const accounts = new Map();
+  const googleSubjects = new Set();
   data.accounts.forEach((account) => {
     validateAccount(account);
     const key = accountKey(account.username);
     if (accounts.has(key)) throw new Error(`Účet ${account.username} je v úložisku duplicitný.`);
+    if (account.googleSubject && googleSubjects.has(account.googleSubject)) {
+      throw new Error('Úložisko účtov obsahuje duplicitnú Google identitu.');
+    }
+    if (account.googleSubject) googleSubjects.add(account.googleSubject);
     accounts.set(key, {
       username: account.username.trim(),
       passwordHash: account.passwordHash,
-      role: account.role
+      role: account.role,
+      ...(account.googleSubject ? { googleSubject: account.googleSubject } : {})
     });
   });
   return accounts;
@@ -65,7 +74,8 @@ function saveAccountStore(filePath, accounts) {
     return {
       username: account.username.trim(),
       passwordHash: account.passwordHash,
-      role: account.role
+      role: account.role,
+      ...(account.googleSubject ? { googleSubject: account.googleSubject } : {})
     };
   });
   const contents = `${JSON.stringify({ version: 1, accounts: serializedAccounts }, null, 2)}\n`;
