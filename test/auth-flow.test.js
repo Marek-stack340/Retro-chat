@@ -136,6 +136,22 @@ test('chat account authentication protects moderator access and roles', { timeou
   assert.equal(challengeState.streakDays, 1);
   assert.equal(challengeState.goldCups, 0);
 
+  const avatarDataUrl = 'data:image/jpeg;base64,/9j/2Q==';
+  const userListWithAvatar = waitForSocketEvent(guestSocket, 'user-list', (users) => (
+    users.some((user) => user.username === 'mod' && user.avatarDataUrl === avatarDataUrl)
+  ));
+  const avatarUpdate = new Promise((resolve) => {
+    guestSocket.emit('profile:avatar:update', { avatarDataUrl }, resolve);
+  });
+  assert.deepEqual(await avatarUpdate, { ok: true });
+  const [usersWithAvatar] = await userListWithAvatar;
+  assert.equal(usersWithAvatar.find((user) => user.username === 'mod').avatarDataUrl, avatarDataUrl);
+
+  const invalidAvatarUpdate = new Promise((resolve) => {
+    guestSocket.emit('profile:avatar:update', { avatarDataUrl: 'data:image/svg+xml;base64,PHN2Zz4=' }, resolve);
+  });
+  assert.deepEqual(await invalidAvatarUpdate, { ok: false });
+
   const guestRevoked = waitForSocketEvent(guestSocket, 'auth-required');
   const registeredMod = await postJson(baseUrl, '/api/enter', { username: 'mod', password: 'mod-test-password' });
   assert.equal(registeredMod.status, 200);

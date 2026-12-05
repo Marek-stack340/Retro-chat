@@ -254,6 +254,18 @@ const SECURITY_PROTECTIONS = ['rate limiting', 'helmet headers', 'súborové fil
 const ANTIVIRUS_DANGEROUS_PATTERN = /(?:<script\b|<iframe\b|<svg\b|javascript:|data:text\/html|onerror\s*=|onload\s*=|document\.(cookie|location)|window\.(location|open)|localStorage|sessionStorage|eval\(|fromcharcode\(|atob\(|\b(?:cmd|powershell|bash|sh)\b|\b(?:wget|curl|nc|python|perl)\b|\b(?:mshta|rundll32)\b|\.(?:exe|bat|ps1|cmd)\b|__proto__|constructor\.constructor)/i;
 const ANTIVIRUS_MAX_STRIKES = 3;
 const ANTIVIRUS_STRIKE_WINDOW_MS = 30 * 60 * 1000;
+const MAX_PROFILE_AVATAR_DATA_URL_LENGTH = 90 * 1024;
+const MAX_PROFILE_AVATAR_BYTES = 64 * 1024;
+
+function normalizeProfileAvatar(value) {
+  if (value === '' || value === null) return { ok: true, avatarDataUrl: null };
+  if (typeof value !== 'string' || value.length > MAX_PROFILE_AVATAR_DATA_URL_LENGTH) return { ok: false };
+  const match = /^data:image\/(?:jpeg|png|webp);base64,([A-Za-z0-9+/]+={0,2})$/.exec(value);
+  if (!match) return { ok: false };
+  const imageBytes = Buffer.from(match[1], 'base64');
+  if (imageBytes.length > MAX_PROFILE_AVATAR_BYTES || imageBytes.toString('base64') !== match[1]) return { ok: false };
+  return { ok: true, avatarDataUrl: value };
+}
 
 function sanitizeProfanity(text) {
   if (!text) return text;
@@ -1105,6 +1117,7 @@ io.on('connection', (socket) => {
   const allowJoin = createSocketThrottle(4, 60 * 1000);
   const allowMessage = createSocketThrottle(20, 10 * 1000);
   const allowPrivateMessage = createSocketThrottle(10, 10 * 1000);
+  const allowProfileAvatarUpdate = createSocketThrottle(6, 60 * 1000);
 
   socket.on('join', (data) => {
     if (!allowJoin()) {
@@ -1203,6 +1216,22 @@ io.on('connection', (socket) => {
       activeDailyQuiz = null;
     }
     broadcastUserList();
+  });
+
+  socket.on('profile:avatar:update', (data, acknowledge) => {
+    const user = users.get(socket.id);
+    if (!user || !allowProfileAvatarUpdate()) {
+      if (typeof acknowledge === 'function') acknowledge({ ok: false });
+      return;
+    }
+    const avatar = normalizeProfileAvatar(data && data.avatarDataUrl);
+    if (!avatar.ok) {
+      if (typeof acknowledge === 'function') acknowledge({ ok: false });
+      return;
+    }
+    user.avatarDataUrl = avatar.avatarDataUrl;
+    broadcastUserList();
+    if (typeof acknowledge === 'function') acknowledge({ ok: true });
   });
 
   socket.on('quiz:create-invite', (data) => {

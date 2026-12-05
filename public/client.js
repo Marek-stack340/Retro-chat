@@ -1167,6 +1167,36 @@ function loadProfileData() {
 function saveProfileData(data) {
   localStorage.setItem('chatProfileV1', JSON.stringify(data));
 }
+function resizeProfileAvatarSource(source) {
+  return new Promise((resolve, reject) => {
+    const image = new Image();
+    image.onerror = () => reject(new Error('Súbor nie je platný obrázok.'));
+    image.onload = () => {
+      const scale = Math.min(1, 128 / Math.max(image.naturalWidth, image.naturalHeight));
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
+      canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+      const context = canvas.getContext('2d');
+      if (!context) {
+        reject(new Error('Fotku sa nepodarilo spracovať.'));
+        return;
+      }
+      context.fillStyle = '#ffffff';
+      context.fillRect(0, 0, canvas.width, canvas.height);
+      context.drawImage(image, 0, 0, canvas.width, canvas.height);
+      resolve(canvas.toDataURL('image/jpeg', 0.72));
+    };
+    image.src = source;
+  });
+}
+function createProfileAvatarDataUrl(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Fotku sa nepodarilo načítať.'));
+    reader.onload = () => resizeProfileAvatarSource(String(reader.result || '')).then(resolve, reject);
+    reader.readAsDataURL(file);
+  });
+}
 let weeklyChallengeProgress = { streakDays: 0, daysToGoldCup: 7, goldCups: 0 };
 
 function renderWeeklyChallengeProfile() {
@@ -2921,10 +2951,25 @@ function updateUserList(users) {
       ? ' [Správca celého chatu]'
       : (user.role === 'moderator' ? ' [moderator 🛡]' : (user.role === 'tester' ? ' [tester]' : ''));
     const cupSuffix = Number(user.goldCups) > 0 ? ` 🏆 ${user.goldCups}` : '';
+    const identity = document.createElement('span');
+    identity.className = 'room-user-identity';
+    const avatar = document.createElement(user.avatarDataUrl ? 'img' : 'span');
+    avatar.className = user.avatarDataUrl ? 'room-user-avatar' : 'room-user-avatar-fallback';
+    if (user.avatarDataUrl) {
+      avatar.src = user.avatarDataUrl;
+      avatar.alt = '';
+      avatar.setAttribute('aria-hidden', 'true');
+      avatar.loading = 'lazy';
+    } else {
+      avatar.textContent = Array.from(name || '?')[0].toUpperCase();
+      avatar.setAttribute('aria-hidden', 'true');
+    }
     const nameSpan = document.createElement('span');
+    nameSpan.className = 'room-user-name';
     nameSpan.textContent = `${name}${roleSuffix}${cupSuffix}`;
     if (Number(user.goldCups) > 0) nameSpan.title = `Zlaté poháre: ${user.goldCups}`;
-    li.appendChild(nameSpan);
+    identity.append(avatar, nameSpan);
+    li.appendChild(identity);
 
     if (user.username === currentUsername) {
       li.style.fontWeight = '700';
@@ -3275,7 +3320,30 @@ function sendJoin() {
   updateCreateRoomControl();
   updateModerationAccess();
   socket.emit('join', { username: currentUsername, room: currentRoom });
+  shareProfileAvatarAfterJoin();
   socket.emit('moderation-center:request');
+}
+
+function publishProfileAvatar(avatarDataUrl) {
+  socket.emit('profile:avatar:update', { avatarDataUrl }, (result) => {
+    if (result && !result.ok) showToast('Profilovú fotku sa nepodarilo zdieľať.');
+  });
+}
+
+function shareProfileAvatarAfterJoin() {
+  const profile = loadProfileData();
+  const currentAvatar = profile.avatarDataUrl || '';
+  if (!currentAvatar) {
+    publishProfileAvatar('');
+    return;
+  }
+  resizeProfileAvatarSource(currentAvatar).then((avatarDataUrl) => {
+    const latestProfile = loadProfileData();
+    if (latestProfile.avatarDataUrl === currentAvatar) {
+      saveProfileData({ ...latestProfile, avatarDataUrl });
+    }
+    publishProfileAvatar(avatarDataUrl);
+  }).catch(() => {});
 }
 
 function showRandomConversationTopic() {
@@ -3851,13 +3919,15 @@ profileCancelBtn?.addEventListener('click', closeProfileModal);
 profileAvatarInput?.addEventListener('change', (event) => {
   const file = event.target.files && event.target.files[0];
   if (!file) return;
-  if (!file.type.startsWith('image/')) {
+  if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
     showToast('Nahraj obrázok vo formáte JPG, PNG alebo WEBP.');
     return;
   }
-  const reader = new FileReader();
-  reader.onload = () => {
-    const dataUrl = String(reader.result || '');
+  if (file.size > 8 * 1024 * 1024) {
+    showToast('Fotka môže mať najviac 8 MB.');
+    return;
+  }
+  createProfileAvatarDataUrl(file).then((dataUrl) => {
     if (profileAvatarPreview) {
       profileAvatarPreview.src = dataUrl;
       profileAvatarPreview.style.display = 'block';
@@ -3865,8 +3935,7 @@ profileAvatarInput?.addEventListener('change', (event) => {
     if (profileAvatarEmpty) {
       profileAvatarEmpty.style.display = 'none';
     }
-  };
-  reader.readAsDataURL(file);
+  }).catch((error) => showToast(error.message || 'Fotku sa nepodarilo spracovať.'));
 });
 profileSaveBtn?.addEventListener('click', () => {
   const avatarUrl = profileAvatarPreview && profileAvatarPreview.getAttribute('src') ? profileAvatarPreview.getAttribute('src') : '';
@@ -3880,6 +3949,7 @@ profileSaveBtn?.addEventListener('click', () => {
     avatarDataUrl: avatarUrl
   };
   saveProfileData(profileData);
+  publishProfileAvatar(avatarUrl);
   closeProfileModal();
   showToast('Profil bol uložený.');
 });

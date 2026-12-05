@@ -227,6 +227,11 @@ body.ban-screen-active{overflow:hidden}
 .commands-list strong{color:var(--sidebar-muted)}
 .sidebar-right #users-list{padding:0;margin:0;list-style:none;display:flex;flex-direction:column;gap:6px}
 .sidebar-right #users-list li{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:4px 0;color:var(--sidebar-text);font-size:0.78rem}
+.sidebar-right #users-list li{justify-content:flex-start;flex-wrap:wrap}
+.room-user-identity{display:flex;align-items:center;gap:8px;flex:1 1 130px;min-width:0}
+.room-user-avatar,.room-user-avatar-fallback{width:32px;height:32px;flex:0 0 32px;border-radius:50%;object-fit:cover;border:1px solid var(--sidebar-border)}
+.room-user-avatar-fallback{display:grid;place-items:center;background:linear-gradient(145deg,#dcece1,#c4dfce);color:#20543d;font-size:0.78rem;font-weight:800}
+.room-user-name{min-width:0;overflow-wrap:anywhere;line-height:1.35}
 .sidebar-user{padding:8px 10px;border-radius:10px;background:var(--theme-button-bg);border:1px solid var(--theme-button-border);font-weight:700;color:var(--sidebar-text)}
 .sidebar-note, .room-text, .room-note, .contact{margin-top:6px;color:var(--sidebar-muted);line-height:1.5;font-size:0.75rem}
 .contact-link{color:var(--sidebar-muted);text-decoration:none;font-weight:700}
