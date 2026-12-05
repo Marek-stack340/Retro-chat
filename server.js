@@ -88,7 +88,6 @@ app.get('/home', (req, res) => res.redirect(301, '/'));
 app.get('/index', (req, res) => res.redirect(301, '/'));
 app.get('/index.html', (req, res) => res.redirect(301, '/'));
 app.get('/chat', (req, res) => {
-  res.set('X-Robots-Tag', 'noindex, nofollow');
   servePublicPage('chat')(req, res);
 });
 app.get('/chat/', (req, res) => res.redirect(301, '/chat'));
